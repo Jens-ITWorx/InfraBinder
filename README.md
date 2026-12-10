@@ -1,94 +1,42 @@
 # InfraBinder
 
-**Operational infrastructure knowledge that stays understandable, reviewable and ready for handover.**
+**A self-hosted workspace for infrastructure documentation and IT operations.**
 
-InfraBinder is a self-hosted documentation platform for IT support, infrastructure and MSP teams. It keeps assets, networks, sites, services, procedures, evidence and ownership together per customer or environment, without trying to become a monitoring system, ticketing tool or password manager.
+Keep sites, assets, networks, services, runbooks and evidence together for each client or environment. InfraBinder gives support teams a place to find operational context, capture changes and see which records need review.
 
-[Live demo](https://infrabinder.itworx.tech/) · [Documentation](docs/reference/ARCHITECTURE_GUIDE.md) · [Security policy](SECURITY.md) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [Licence](LICENSE)
+[Explore the live demo](https://infrabinder.itworx.tech/) · [Self-host with Docker](#quick-start-with-docker) · [Architecture](docs/reference/ARCHITECTURE_GUIDE.md) · [Changelog](CHANGELOG.md)
 
-![InfraBinder workspace portfolio](docs/screenshots/workspaces.png)
+![InfraBinder workspace showing records that need attention and links between operational objects](docs/screenshots/workspace-overview.webp)
 
-## Contents
+## See InfraBinder in action
 
-- [Features](#features)
-- [Product tour](#product-tour)
-- [Quick start with Docker](#quick-start-with-docker)
-- [Development](#development)
-- [Where data lives](#where-data-lives)
-- [Backups, synchronization and recovery](#backups-synchronization-and-recovery)
-- [Testing and release gate](#testing-and-release-gate)
-- [Project layout](#project-layout)
-- [Product boundaries](#product-boundaries)
-- [Licence](#licence)
+The screenshots show the built-in demo and its fictional organisations.
 
-## Features
+### Prioritise work by workspace
 
-- **One workspace per environment** keeps customer, internal and lab documentation isolated.
-- **Operational context, not just inventory** connects assets, sites, network records, services, procedures, issues and evidence.
-- **A clear review queue** highlights stale documentation, missing information, renewals and capture notes.
-- **Fast field access** provides compact lookup, quick capture and photo or evidence attachment.
-- **Practical handovers** generate Markdown documents, reports and readable ZIP packs.
-- **Local-first ownership** keeps working data in the browser and supports portable JSON backups.
-- **Optional encrypted synchronization** stores only ciphertext on the authenticated gateway, with roles, version checks and audit history.
-- **Microsoft Entra ID or local authentication** protects private deployments without placing workspace content in identity tokens.
+Start in **Needs attention** to find stale records, missing documentation and items to review. The operational map links assets, sites, services and runbooks, so the next step stays close to the context.
 
-| Area | What it is for |
+### Document infrastructure in place
+
+Use **Sites & Locations** to give devices a physical home, from an office or warehouse down to a room or rack. Follow those links during maintenance or switch to **Field Mode** for compact lookups on site.
+
+![InfraBinder Sites and Locations view showing site records for a fictional organisation](docs/screenshots/sites-and-locations.webp)
+
+### Find a device without leaving your workflow
+
+Open the command palette with **Ctrl+K** or **⌘K**. Look up a device, site, service or procedure by name and jump to its record.
+
+![InfraBinder command palette showing search results for a documented network device](docs/screenshots/command-search.webp)
+
+## What you can do
+
+| Task | Where to start |
 | --- | --- |
-| Workspaces | Isolated customer, internal and lab environments |
-| Overview | Attention queue, coverage signals and operational shortcuts |
-| Assets | Devices, servers and infrastructure inventory context |
-| Sites & Locations | Physical and logical place hierarchy |
-| Network | VLANs, subnets, IP registry, switches, ports, patching, Wi-Fi and racks |
-| Services | Ownership, criticality, dependencies and escalation context |
-| Procedures | Runbooks with prerequisites, checks, rollback and verification |
-| Known Issues | Reusable symptoms, impact, workarounds and resolutions |
-| Capture Inbox | Fast notes and evidence that can be triaged into structured records |
-| Vendors & Renewals | Contacts, licences, contracts, costs and renewal dates |
-| Documentation Center | Generated documents, versions, review state and pack history |
-| Templates | Reusable workspace, service, procedure and document starters |
-| Search & Saved Views | Workspace-scoped retrieval, tags and recurring filters |
-| Settings & Safety | Backups, encrypted sync, integrity reports and review defaults |
-
-## Product tour
-
-### Secure entry
-
-The public **Explore the demo** entrypoint is always available alongside Microsoft Entra ID. Demo sessions are limited to fictitious demo workspaces; the protected Homelab workspace requires an allowlisted Entra account.
-
-![InfraBinder sign-in](docs/screenshots/login.png)
-
-### Start with what needs attention
-
-The workspace dashboard turns documentation into an operational queue. It surfaces capture notes, network gaps, active assets, sites, services and review work before you browse individual modules.
-
-![InfraBinder operational dashboard](docs/screenshots/dashboard.png)
-
-### Keep sites and locations distinct
-
-Sites are parent environments such as offices, warehouses or virtual estates. Locations are rooms, zones and racks inside those sites. Separate groups, category filters, parent labels and coverage indicators make the hierarchy visible at a glance.
-
-![InfraBinder sites and locations](docs/screenshots/sites-locations.png)
-
-### Synchronize without giving the server plaintext
-
-Authenticated users can create an end-to-end encrypted workspace copy from **Settings → Advanced**. Owners and administrators manage membership; editors publish updates; reviewers, field technicians and viewers retrieve permitted copies. Every write carries an expected workspace version, so another device cannot silently overwrite newer work.
-
-![InfraBinder encrypted workspace synchronization](docs/screenshots/encrypted-sync.png)
-
-> [!IMPORTANT]
-> The synchronization passphrase never leaves the browser and cannot be recovered by the server. Store it in your password manager.
-
-### Recommended daily workflow
-
-1. Select the correct workspace from the top bar.
-2. Open **Overview** and handle **Needs attention**.
-3. Process new notes and evidence in the **Capture Inbox**.
-4. Search before creating a record to avoid duplicates.
-5. Link assets, services, sites, locations, procedures and network objects.
-6. Mark documentation as reviewed only after checking it against reality.
-7. Export a workspace backup after meaningful changes, or publish an encrypted synchronized version.
-
-For work at a rack, office or customer site, switch to **Field Mode** for compact lookup and evidence capture.
+| Review missing or aging documentation | **Overview** and **Needs attention** |
+| Record a change, note or attachment | **Capture Inbox** |
+| Link an asset to its site, service or network | **Assets**, **Sites & Locations**, **Services** or **Network** |
+| Follow a repeatable support procedure | **Runbooks** |
+| Hand over an environment or recover previous work | **Documentation**, workspace exports and encrypted sync |
 
 ## Quick start with Docker
 
@@ -147,7 +95,7 @@ services:
 
 Start with `docker compose -f docker-compose.yml -f compose.private.yml up -d --build`. If the file is absent or invalid, entitled requests fail closed with HTTP 503; the public demo keeps working with fictitious data.
 
-For backup and restore, see the [operations guide](docs/operations/BACKUP_RESTORE_RUNBOOK.md).
+For recovery and data retention, see the [backup and restore runbook](docs/operations/BACKUP_RESTORE_RUNBOOK.md).
 
 ## Development
 
