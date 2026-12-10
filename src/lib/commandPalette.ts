@@ -1,0 +1,183 @@
+import type { ViewId } from '../types/appContracts'
+import type { LocalFirstData } from '../types/dataContracts'
+import { searchWorkspace } from './workspaceSearch'
+import type { SearchResult } from './workspaceTypes'
+
+export type QuickCreateEntity =
+  | 'asset'
+  | 'capture'
+  | 'procedure'
+  | 'knownIssue'
+  | 'networkObject'
+  | 'vendor'
+
+export type CommandPaletteAction =
+  | { type: 'set_view'; view: ViewId }
+  | { type: 'open_workspace'; workspaceId: string; view: ViewId }
+  | { type: 'quick_create'; entity: QuickCreateEntity }
+  | { type: 'open_object'; objectType: SearchResult['type']; objectId: string; view: ViewId }
+  | { type: 'open_saved_view'; savedViewId: string; view: 'search' }
+
+export type CommandPaletteGroup =
+  | 'Recent'
+  | 'Navigate'
+  | 'Create'
+  | 'Open object'
+  | 'Workspace'
+  | 'Saved views'
+
+export type CommandPaletteItem = {
+  id: string
+  group: CommandPaletteGroup
+  title: string
+  subtitle: string
+  keywords: string[]
+  action: CommandPaletteAction
+}
+
+const quickCreateCommands: Array<{
+  entity: QuickCreateEntity
+  title: string
+  subtitle: string
+  keywords: string[]
+}> = [
+  { entity: 'capture', title: 'Quick capture note', subtitle: 'Capture raw documentation input in the active workspace', keywords: ['capture', 'note', 'inbox', 'quick add'] },
+  { entity: 'asset', title: 'Create asset', subtitle: 'Add a documented endpoint, printer, server or device', keywords: ['asset', 'device', 'printer', 'laptop'] },
+  { entity: 'procedure', title: 'Create procedure', subtitle: 'Document repeatable support or infrastructure steps', keywords: ['procedure', 'runbook', 'steps'] },
+  { entity: 'knownIssue', title: 'Create known issue', subtitle: 'Document recurring symptoms, impact and workaround', keywords: ['known issue', 'issue', 'problem', 'workaround'] },
+  { entity: 'networkObject', title: 'Create network object', subtitle: 'Add VLAN, subnet, switch, AP, firewall or network note', keywords: ['network', 'vlan', 'subnet', 'switch', 'wifi'] },
+  { entity: 'vendor', title: 'Create vendor', subtitle: 'Add vendor support, renewal or contract context', keywords: ['vendor', 'supplier', 'contract', 'renewal'] },
+]
+
+const navigationCommands: Array<{
+  view: ViewId
+  label: string
+  group: string
+  global?: true
+}> = [
+  { view: 'workspaces', label: 'Workspaces', group: 'Main', global: true },
+  { view: 'dashboard', label: 'Dashboard', group: 'Main' },
+  { view: 'search', label: 'Search', group: 'Main' },
+  { view: 'assets', label: 'Assets', group: 'Objects' },
+  { view: 'users', label: 'Users', group: 'Objects' },
+  { view: 'sites', label: 'Sites & Locations', group: 'Objects' },
+  { view: 'network', label: 'Network', group: 'Objects' },
+  { view: 'services', label: 'Services', group: 'Objects' },
+  { view: 'procedures', label: 'Procedures', group: 'Objects' },
+  { view: 'known-issues', label: 'Known Issues', group: 'Objects' },
+  { view: 'vendors-renewals', label: 'Vendors & Renewals', group: 'Objects' },
+  { view: 'missing-info', label: 'Missing Info', group: 'Documents' },
+  { view: 'assistant', label: 'Local Assistant', group: 'Documents' },
+  { view: 'doc-generator', label: 'Document Generator', group: 'Documents' },
+  { view: 'pack-builder', label: 'Pack Builder', group: 'Documents' },
+  { view: 'documentation-center', label: 'Documentation Center', group: 'Documents' },
+  { view: 'global-templates', label: 'Template Library', group: 'Documents', global: true },
+  { view: 'capture-inbox', label: 'Capture Inbox', group: 'Documents', global: true },
+  { view: 'archive-center', label: 'Archived Items', group: 'Documents', global: true },
+  { view: 'settings', label: 'Settings', group: 'Documents', global: true },
+  { view: 'import-export', label: 'Import / Export', group: 'Documents', global: true },
+]
+
+export function buildCommandPaletteItems(data: LocalFirstData, activeWorkspaceId: string, query: string): CommandPaletteItem[] {
+  const workspace = data.workspaces.find((item) => item.id === activeWorkspaceId)
+  const navigationItems: CommandPaletteItem[] = navigationCommands.map((item) => ({
+      id: `view-${item.view}`,
+      group: 'Navigate' as const,
+      title: `Open ${item.label}`,
+      subtitle: item.global
+        ? 'Global local app view'
+        : `Scoped to ${workspace?.name ?? 'the active workspace'}`,
+      keywords: [item.label, item.view, item.group],
+      action: { type: 'set_view' as const, view: item.view },
+    }))
+
+  const createItems: CommandPaletteItem[] = quickCreateCommands.map((command) => ({
+    id: `create-${command.entity}`,
+    group: 'Create',
+    title: command.title,
+    subtitle: command.subtitle,
+    keywords: command.keywords,
+    action: { type: 'quick_create', entity: command.entity },
+  }))
+
+  const workspaceItems: CommandPaletteItem[] = data.workspaces
+    .filter((item) => !item.archivedAt)
+    .map((item) => ({
+      id: `workspace-${item.id}`,
+      group: 'Workspace' as const,
+      title: `Switch workspace: ${item.name}`,
+      subtitle: `${item.type} workspace · data remains isolated`,
+      keywords: [item.name, item.type, item.description, 'workspace', 'switch'],
+      action: { type: 'open_workspace' as const, workspaceId: item.id, view: 'dashboard' as const },
+    }))
+
+  const savedViewItems: CommandPaletteItem[] = data.savedViews
+    .filter((view) => view.workspaceId === activeWorkspaceId && !view.archivedAt)
+    .map((view) => ({
+      id: `saved-view-${view.id}`,
+      group: 'Saved views' as const,
+      title: `Open saved view: ${view.name}`,
+      subtitle: view.description || `Saved search filters for ${workspace?.name ?? 'the active workspace'}`,
+      keywords: [view.name, view.description, view.filters.query ?? '', ...(view.filters.objectTypes ?? []), ...(view.filters.tagIds ?? [])],
+      action: { type: 'open_saved_view' as const, savedViewId: view.id, view: 'search' as const },
+    }))
+
+  const searchItems: CommandPaletteItem[] = query.trim()
+    ? searchWorkspace(data, activeWorkspaceId, query).slice(0, 12).map((result) => ({
+      id: `object-${result.type}-${result.id}`,
+      group: 'Open object' as const,
+      title: result.title,
+      subtitle: `${result.type} · ${result.context}`,
+      keywords: [result.title, result.type, result.context, ...result.relations],
+      action: { type: 'open_object' as const, objectType: result.type, objectId: result.id, view: commandTargetView(result.type) },
+    }))
+    : []
+
+  const allItems = [...searchItems, ...navigationItems, ...createItems, ...savedViewItems, ...workspaceItems]
+  return filterCommandItems(allItems, query).slice(0, 30)
+}
+
+export function commandTargetView(type: SearchResult['type']): ViewId {
+  const map: Partial<Record<SearchResult['type'], ViewId>> = {
+    Asset: 'assets',
+    User: 'users',
+    Service: 'services',
+    Procedure: 'procedures',
+    'Command Snippet': 'procedures',
+    'Known Issue': 'known-issues',
+    Site: 'sites',
+    Location: 'sites',
+    Vendor: 'vendors-renewals',
+    License: 'vendors-renewals',
+    Contract: 'vendors-renewals',
+    Network: 'network',
+    Rack: 'network',
+    'Capture Note': 'capture-inbox',
+    Document: 'documentation-center',
+    Attachment: 'search',
+  }
+  return map[type] ?? 'search'
+}
+
+export function mergeRecentCommandIds(current: string[], nextId: string, limit = 6) {
+  return [nextId, ...current.filter((id) => id !== nextId)].slice(0, limit)
+}
+
+export function buildRecentCommandItems(items: CommandPaletteItem[], recentIds: string[], snapshots: CommandPaletteItem[] = []): CommandPaletteItem[] {
+  return recentIds
+    .map((id) => items.find((item) => item.id === id) ?? snapshots.find((item) => item.id === id))
+    .filter((item): item is CommandPaletteItem => Boolean(item))
+    .map((item) => ({
+      ...item,
+      group: 'Recent' as const,
+    }))
+}
+
+function filterCommandItems(items: CommandPaletteItem[], query: string) {
+  const tokens = query.toLowerCase().split(/\s+/).map((token) => token.trim()).filter(Boolean)
+  if (!tokens.length) return items
+  return items.filter((item) => {
+    const haystack = [item.title, item.subtitle, ...item.keywords].join(' ').toLowerCase()
+    return tokens.every((token) => haystack.includes(token))
+  })
+}

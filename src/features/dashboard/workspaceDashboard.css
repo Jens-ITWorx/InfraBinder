@@ -1,0 +1,72 @@
+.ib-workspace-overview > .ib-page-header {
+  border: 1px solid var(--ib-border);
+  border-inline-start: 4px solid var(--ib-primary);
+  border-radius: var(--ib-radius-lg);
+  background: linear-gradient(115deg, var(--ib-surface), var(--ib-primary-subtle));
+  padding: clamp(1rem, 2.4vw, 1.8rem);
+}
+.ib-overview-queue-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .25rem .75rem;
+  padding: .5rem 1rem;
+  border-bottom: 1px solid var(--ib-border-soft);
+}
+.ib-overview-queue-heading h2, .ib-overview-clear {
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  font-weight: 600;
+  color: var(--ib-text-strong);
+}
+.ib-overview-queue-heading h2 svg { color: var(--ib-primary); }
+.ib-overview-queue-heading button, .ib-overview-toggle {
+  min-height: 2.75rem;
+  color: var(--ib-primary-strong);
+  font-size: .8rem;
+  font-weight: 550;
+}
+.ib-overview-queue-heading button:hover, .ib-overview-toggle:hover { text-decoration: underline; }
+.ib-overview-queue { padding-inline: 1rem; }
+.ib-overview-task {
+  display: flex;
+  width: 100%;
+  min-height: 4.1rem;
+  align-items: center;
+  gap: .8rem;
+  padding: .65rem .15rem;
+  text-align: start;
+  color: var(--ib-text-strong);
+}
+.ib-overview-task + .ib-overview-task { border-top: 1px solid var(--ib-border-soft); }
+.ib-overview-task:hover { background: var(--ib-surface-low); }
+.ib-overview-task-icon {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 2.15rem;
+  height: 2.15rem;
+  border-radius: var(--ib-radius-md);
+  background: var(--ib-primary-subtle);
+  color: var(--ib-primary-strong);
+}
+.ib-overview-task-icon[data-tone="rose"] { background: var(--ib-danger-soft); color: var(--ib-danger); }
+.ib-overview-task-icon[data-tone="amber"] { background: var(--ib-warning-soft); color: var(--ib-warning); }
+.ib-overview-task-detail {
+  display: block;
+  margin-top: .15rem;
+  font-size: .78rem;
+  color: var(--ib-text-muted);
+}
+.ib-overview-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .4rem;
+  border-top: 1px solid var(--ib-border-soft);
+  background: var(--ib-surface-low);
+}
+.ib-overview-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+.ib-overview-clear { min-height: 4rem; color: var(--ib-text-muted); }

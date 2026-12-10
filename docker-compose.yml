@@ -1,0 +1,96 @@
+services:
+  infrabinder:
+    build:
+      context: .
+      args:
+        APP_VERSION: ${APP_VERSION:-2.16.0}
+        APP_COMMIT: ${APP_COMMIT:-unknown}
+    image: ${IMAGE_NAME:-infrabinder:latest}
+    container_name: ${APP_NAME:-InfraBinder}
+    restart: unless-stopped
+    mem_limit: 1024m
+    memswap_limit: 1024m
+    init: true
+    user: "10001:10001"
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    labels:
+      org.opencontainers.image.title: "InfraBinder"
+      org.opencontainers.image.description: "Local-first IT documentation hub for workspace-scoped support, infrastructure and Homelab knowledge."
+      org.opencontainers.image.url: "${PUBLIC_APP_URL:-https://infrabinder.example.com}"
+      org.opencontainers.image.source: "https://github.com/Jens-ITWorx/InfraBinder"
+      net.unraid.docker.name: "InfraBinder"
+      net.unraid.docker.webui: "http://[IP]:[PORT:1215]/"
+      net.unraid.docker.icon: "https://infrabinder.itworx.tech/infrabinder-dockerman.png"
+    ports:
+      - "${HOST_PORT:-1215}:8080"
+    environment:
+      NODE_ENV: production
+      PORT: "4000"
+      CORS_ORIGIN: ${CORS_ORIGIN:-https://infrabinder.example.com}
+      PUBLIC_APP_URL: ${PUBLIC_APP_URL:-https://infrabinder.example.com}
+      SESSION_SECRET: ${SESSION_SECRET:?SESSION_SECRET is required and must contain at least 32 random characters}
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-true}
+      LOCAL_ADMIN_EMAIL: ${LOCAL_ADMIN_EMAIL:-admin@example.com}
+      LOCAL_ADMIN_NAME: ${LOCAL_ADMIN_NAME:-InfraBinder Administrator}
+      LOCAL_ADMIN_TITLE: ${LOCAL_ADMIN_TITLE:-Homelab Operator}
+      LOCAL_AUTH_ENABLED: ${LOCAL_AUTH_ENABLED:-true}
+      LOCAL_ADMIN_PASSWORD_HASH: ${LOCAL_ADMIN_PASSWORD_HASH:-}
+      OWNER_PRIMARY_EMAIL: ${OWNER_PRIMARY_EMAIL:-admin@example.com}
+      OWNER_EMAIL_ALIASES: ${OWNER_EMAIL_ALIASES:-admin@example.com}
+      ENTRA_TENANT_ID: ${ENTRA_TENANT_ID:-}
+      ENTRA_CLIENT_ID: ${ENTRA_CLIENT_ID:-}
+      ENTRA_ALLOWED_EMAILS: ${ENTRA_ALLOWED_EMAILS:-}
+      ALLOW_DEMO_ENTRA: "true"
+      HOMELAB_ALLOWED_EMAILS: ${HOMELAB_ALLOWED_EMAILS:-admin@example.com}
+      HOMELAB_DATASET_PATH: ${HOMELAB_DATASET_PATH:-}
+      GATEWAY_BIND_HOST: "127.0.0.1"
+      TRUST_PROXY_HOPS: "1"
+      STATE_DIR: /data
+      APP_VERSION: ${APP_VERSION:-2.16.0}
+      APP_COMMIT: ${APP_COMMIT:-unknown}
+    volumes:
+      - infrabinder-auth-state:/data
+    tmpfs:
+      - /tmp:uid=10001,gid=10001,mode=1777
+    depends_on:
+      predeploy-backup:
+        condition: service_completed_successfully
+
+  # Run-once verified SQLite snapshot before Compose replaces the running
+  # container during a regular Compose deployment. Snapshots accumulate in
+  # /data/backups for operator retention.
+  predeploy-backup:
+    image: ${IMAGE_NAME:-infrabinder:latest}
+    restart: "no"
+    init: true
+    user: "10001:10001"
+    read_only: true
+    network_mode: none
+    healthcheck:
+      disable: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    entrypoint: ["node", "/app/server/src/predeploy-backup.mjs"]
+    environment:
+      STATE_DIR: /data
+      RELEASE_ID: ${APP_COMMIT:-unknown}
+    volumes:
+      - infrabinder-auth-state:/data
+    tmpfs:
+      - /tmp:uid=10001,gid=10001,mode=1777
+
+volumes:
+  infrabinder-auth-state:
+    name: ${AUTH_STATE_VOLUME:-infrabinder-auth-state}
+    external: true
+
+networks:
+  default:
+    name: ${NETWORK_NAME:-infrabinder-local-net}
+    external: true

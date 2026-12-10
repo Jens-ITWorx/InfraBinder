@@ -1,0 +1,75 @@
+# InfraBinder Auth &amp; Homelab Gateway
+
+A small Node/Express service that provides authentication for InfraBinder and
+enforces access to the **real Homelab workspace**. The demo workspaces stay
+fully client-side (local-first); this service exists to gate the private Homelab
+data and to manage identities, profiles and API keys.
+
+## What it does
+
+- **Local login** — verifies email + password against a bcrypt hash.
+- **Entra ID login** — when configured, validates Microsoft Entra ID tokens
+  server-side (tenant JWKS, issuer, audience, `tid`). A clearly-labelled **demo**
+  Entra flow remains available as a permanent public entrypoint.
+- **Session** — issues a signed JWT in an httpOnly cookie.
+- **Homelab data** — `GET /api/homelab/data` returns the real Homelab dataset,
+  to allowlisted Entra identities and their scoped API keys. The dataset
+  is never part of the client bundle.
+- **Profile & API keys** — profile fields, workspace preferences, local password
+  change, and API key generation/revocation.
+
+## Quick start
+
+```bash
+cd server
+npm ci
+npm run dev               # starts on http://localhost:4000
+```
+
+The SPA dev server proxies `/api` to this service (see `vite.config.ts`).
+
+## Configuration
+
+All options are documented in [`.env.example`](.env.example). The important ones:
+
+| Variable | Purpose |
+| --- | --- |
+| `SESSION_SECRET` | Signs session cookies. **Required in production.** |
+| `PUBLIC_APP_URL` | Canonical HTTPS app address used to recover Entra sign-in from an insecure HTTP URL. |
+| `LOCAL_ADMIN_EMAIL` / `LOCAL_ADMIN_PASSWORD_HASH` | Built-in local account. Production requires an explicit bcrypt hash when local login is enabled. |
+| `ENTRA_TENANT_ID` / `ENTRA_CLIENT_ID` | Enable real Entra ID validation. The permanent demo flow remains available alongside it. |
+| `ENTRA_ALLOWED_EMAILS` | Optional allowlist for who may sign in with Entra. |
+| `HOMELAB_ALLOWED_EMAILS` | Accounts entitled to the protected Homelab workspace. |
+| `HOMELAB_DATASET_PATH` | Absolute path to a private JSON dataset outside the repository; mount it read-only in containers. |
+| `GATEWAY_BIND_HOST` | Gateway bind address; defaults to loopback. |
+| `TRUST_PROXY_HOPS` | Number of trusted reverse-proxy hops; defaults to `0`. |
+| `STATE_DIR` | Where profiles and API keys are persisted. |
+
+## Endpoints
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| `GET` | `/api/health` | Liveness. |
+| `GET` | `/api/auth/config` | Public: tells the SPA whether Entra is configured. |
+| `POST` | `/api/auth/login` | Local email + password. |
+| `POST` | `/api/auth/entra` | Entra ID (`idToken`) or demo (`email`). |
+| `GET` | `/api/auth/session` | Current identity + profile. |
+| `POST` | `/api/auth/logout` | Clears the session. |
+| `GET` | `/api/homelab/data` | Homelab dataset. **Requires Homelab entitlement.** |
+| `GET`/`PATCH` | `/api/profile` | Read/update profile & preferences. |
+| `POST` | `/api/profile/password` | Change the local password. |
+| `POST`/`DELETE` | `/api/profile/api-keys[/:id]` | Generate / revoke API keys. |
+
+## Regenerating the local password hash
+
+```bash
+node -e "console.log(require('bcryptjs').hashSync('<password>', 12))"
+```
+
+Set the result as `LOCAL_ADMIN_PASSWORD_HASH`.
+
+## Note on scope
+
+Access control is enforced here on the server, which is the meaningful boundary
+for the Homelab data. Client-side, the SPA simply never receives Homelab data
+unless this service authorises it.

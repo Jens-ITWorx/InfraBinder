@@ -1,0 +1,20 @@
+{
+  "name": "InfraBinder by ITWorx",
+  "short_name": "InfraBinder",
+  "description": "ITWorx infrastructure knowledge and operational documentation platform.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#4338ca",
+  "orientation": "any",
+  "categories": ["productivity", "utilities"],
+  "icons": [
+    {
+      "src": "/pwa-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

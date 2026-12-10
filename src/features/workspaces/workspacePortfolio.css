@@ -1,0 +1,150 @@
+.ib-portfolio-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 1.5rem 2rem;
+  padding: clamp(1.25rem, 3vw, 2.3rem);
+  border: 1px solid #3b4066;
+  border-radius: var(--ib-radius-lg);
+  background: linear-gradient(115deg, #1d2138 10%, #30335c 74%, #393760);
+  color: #fff;
+}
+.ib-portfolio-header h1 {
+  font-size: clamp(1.9rem, 3vw, 2.6rem);
+  font-weight: 650;
+  line-height: 1.1;
+  letter-spacing: -.05em;
+}
+.ib-portfolio-header p {
+  margin: .5rem 0 1.25rem;
+  color: #dee0ef;
+  font-size: .88rem;
+}
+.ib-portfolio-totals, .ib-portfolio-inventory {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem;
+}
+.ib-portfolio-totals > div, .ib-portfolio-inventory > div {
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: flex-start;
+  gap: .15rem;
+}
+.ib-portfolio-totals > div {
+  padding-inline-start: 1rem;
+  border-inline-start: 1px solid #636686;
+}
+.ib-portfolio-totals dt { color: #dee0ef; font-size: .8rem; }
+.ib-portfolio-totals dd {
+  font-size: clamp(1.55rem, 2.5vw, 2.2rem);
+  font-weight: 550;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+.ib-portfolio-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .65rem;
+  margin-block: 1.2rem .85rem;
+  font-size: .875rem;
+  font-weight: 600;
+  color: var(--ib-text);
+}
+.ib-portfolio-tools label {
+  display: flex;
+  align-items: center;
+  gap: .55rem;
+  border: 1px solid var(--ib-border-strong);
+  border-radius: var(--ib-radius-sm);
+  padding-inline: .75rem;
+  background: var(--ib-surface);
+  color: var(--ib-text-muted);
+}
+.ib-portfolio-tools input {
+  min-width: 0;
+  width: 12rem;
+  max-width: 100%;
+  min-height: 2.75rem;
+  color: var(--ib-text);
+  font-weight: 400;
+}
+.ib-portfolio-card {
+  --ib-workspace-color: var(--ib-primary-strong);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--ib-border);
+  border-radius: var(--ib-radius-lg);
+  background: var(--ib-surface);
+  box-shadow: var(--ib-shadow-card);
+}
+.ib-portfolio-card[data-workspace-type="internal"] { --ib-workspace-color: var(--ib-success); }
+.ib-portfolio-card[data-workspace-type="lab"] { --ib-workspace-color: var(--ib-info); }
+.ib-portfolio-card::before, .ib-portfolio-card::after { content: none; }
+.ib-portfolio-card h2 {
+  overflow-wrap: anywhere;
+  font-size: 1.15rem;
+  font-weight: 650;
+  letter-spacing: -.035em;
+  line-height: 1.3;
+  color: var(--ib-text-strong);
+}
+.ib-portfolio-type {
+  font: 500 .64rem/1.5 var(--font-geist-mono);
+  text-transform: uppercase;
+  letter-spacing: .075em;
+  color: var(--ib-text-muted);
+}
+.ib-portfolio-icon {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: .75rem;
+  background: color-mix(in srgb, var(--ib-workspace-color) 11%, var(--ib-surface));
+  color: var(--ib-workspace-color);
+}
+.ib-portfolio-description, .ib-portfolio-note {
+  color: var(--ib-text-muted);
+  font-size: .8125rem;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.ib-portfolio-description { margin-block: .85rem 1rem; }
+.ib-portfolio-inventory {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: .5rem;
+  margin-top: auto;
+  border-block: 1px solid var(--ib-border-soft);
+  padding-block: .7rem;
+}
+.ib-portfolio-inventory dt { font-size: .75rem; color: var(--ib-text-muted); }
+.ib-portfolio-inventory dd { color: var(--ib-text-strong); font-size: 1.1rem; font-weight: 650; }
+.ib-portfolio-note { display: flex; align-items: baseline; gap: .5rem; margin-top: .85rem; }
+.ib-portfolio-note svg { flex-shrink: 0; align-self: flex-start; margin-top: .15rem; }
+.ib-portfolio-card-footer { background: var(--ib-surface-low); border-top: 1px solid var(--ib-border-soft); }
+.ib-portfolio-card-footer button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 2.85rem;
+  padding-inline: 1.2rem;
+  color: var(--ib-primary-strong);
+  font-size: .85rem;
+  font-weight: 600;
+}
+.ib-portfolio-card-footer button:hover { background: var(--ib-primary-subtle); }
+.ib-portfolio-card-footer button:focus-visible { outline-offset: -4px; }
+@media (max-width: 36rem) {
+  .ib-portfolio-totals { width: 100%; }
+  .ib-portfolio-totals > div:first-child { padding-inline-start: 0; border: 0; }
+  .ib-portfolio-tools label { width: 100%; }
+  .ib-portfolio-tools input { width: 100%; }
+}

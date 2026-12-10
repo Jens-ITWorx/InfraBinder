@@ -1,0 +1,5 @@
+export { CockpitCardsPanel } from './DashboardCockpitPanels'
+export { LifecyclePanel } from './DashboardLifecyclePanel'
+export { ProcedureReviewQueuePanel } from './DashboardProcedurePanels'
+export { QualityAndMissingPanel } from './DashboardQualityPanels'
+export { RecentDashboardPanels } from './DashboardRecentPanels'
