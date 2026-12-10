@@ -4,7 +4,7 @@
 
 InfraBinder is a self-hosted documentation platform for IT support, infrastructure and MSP teams. It keeps assets, networks, sites, services, procedures, evidence and ownership together per customer or environment, without trying to become a monitoring system, ticketing tool or password manager.
 
-[Live demo](https://infrabinder.itworx.tech/) · [Documentation](docs/README.md) · [Security policy](SECURITY.md) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [Licence](LICENSE)
+[Live demo](https://infrabinder.itworx.tech/) · [Documentation](docs/reference/ARCHITECTURE_GUIDE.md) · [Security policy](SECURITY.md) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [Licence](LICENSE)
 
 ![InfraBinder workspace portfolio](docs/screenshots/workspaces.png)
 
@@ -147,7 +147,7 @@ services:
 
 Start with `docker compose -f docker-compose.yml -f compose.private.yml up -d --build`. If the file is absent or invalid, entitled requests fail closed with HTTP 503; the public demo keeps working with fictitious data.
 
-For Unraid, release automation and rollback, see the [operations guides](docs/README.md#operations).
+For backup and restore, see the [operations guide](docs/operations/BACKUP_RESTORE_RUNBOOK.md).
 
 ## Development
 
