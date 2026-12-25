@@ -132,7 +132,7 @@ Run:
 npm run check:architecture
 ```
 
-The script fails on forbidden layer imports:
+The script reads the source with the TypeScript parser and fails on forbidden layer imports. Side-effect imports, re-exports, type imports and dynamic `import()` count as well; a dynamic import needs a literal path.
 
 - `src/lib` importing app/components/features
 - shared components importing app/features
@@ -140,17 +140,15 @@ The script fails on forbidden layer imports:
 - features importing app
 - feature modules importing other feature internals directly
 
-The script fails on circular imports. Keep the import graph acyclic; if a cycle appears, move shared types or pure helpers into `src/types` or a lower-level `src/lib/core` helper before adding exceptions.
+The script fails on circular imports. A lazy `import()` may point back, because it runs after both modules are loaded. Keep the import graph acyclic; if a cycle appears, move shared types or pure helpers into `src/types` or a lower-level `src/lib/core` helper before adding exceptions.
 
 ## Required Verification
 
 Before merging or deploying architecture changes, run:
 
 ```bash
-npm run check:architecture
 npm run verify
-npm run scan:secrets
 git diff --check
 ```
 
-For UI-moving changes, keep `qa:all` green through `npm run verify`.
+`verify` includes the architecture check, the secret scan and the browser QA. For UI-moving changes, keep `qa:all` green.

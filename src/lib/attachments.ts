@@ -1,4 +1,5 @@
 import type { Attachment, AttachmentCategory, AttachmentLinkedObjectType } from '../types'
+import { containsSecretValue } from './secretPatterns'
 import type { LocalFirstData } from '../types/dataContracts'
 
 export const attachmentCategories: AttachmentCategory[] = [
@@ -32,7 +33,6 @@ export const attachmentLinkedObjectTypes: AttachmentLinkedObjectType[] = [
 
 const largeFileThreshold = 5 * 1024 * 1024
 const executablePattern = /\.(exe|msi|bat|cmd|ps1|sh|jar|scr|com)$/i
-const secretLikePattern = /\b(password|secret|token|api\s*key|apikey|private\s*key)\b/i
 
 export type AttachmentValidationResult = {
   errors: string[]
@@ -68,8 +68,8 @@ export function validateAttachmentDraft(draft: Partial<Attachment>, data: LocalF
     errors.push('Linked object must exist inside the active workspace.')
   }
 
-  if (secretLikePattern.test(`${draft.fileName ?? ''} ${draft.description ?? ''}`)) {
-    errors.push('Do not attach or describe passwords, secrets, tokens or API keys in InfraBinder.')
+  if (containsSecretValue(draft.fileName) || containsSecretValue(draft.description)) {
+    errors.push('The name or description looks like it holds a password or key. Keep that in your password manager and refer to it here.')
   }
 
   if ((draft.fileSize ?? 0) > largeFileThreshold) {

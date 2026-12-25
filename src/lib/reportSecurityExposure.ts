@@ -61,9 +61,12 @@ function knownIssueExposure(data: LocalFirstData, workspaceId: string): Security
     .map((item) => exposureItem(item.id, workspaceId, 'known issue', 'Known Issue', item.title, item.impact || 'Exposure-relevant known issue.', 'Review workaround, permanent fix and related procedure references.'))
 }
 
+/** Gaps about who to reach or how to get in; other gaps only mention support in their advice. */
+const accessField = /\b(access|credential|escalation|owner|contact)\b/i
+
 function missingAccessExposure(data: LocalFirstData, workspaceId: string): SecurityExposureItem[] {
   return buildMissingInformation(data, workspaceId)
-    .filter((item) => /access|escalation|support|credential|owner|contact/i.test(`${item.field} ${item.impact} ${item.suggestedAction}`))
+    .filter((item) => accessField.test(item.field))
     .map((item) => exposureItem(item.id, workspaceId, 'missing access documentation', item.objectType, item.objectName, item.impact, item.suggestedAction))
 }
 

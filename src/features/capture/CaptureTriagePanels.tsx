@@ -15,7 +15,7 @@ export function CaptureMetricStrip({
   onStatusFilterChange: (status: CaptureStatus | 'active' | 'all') => void
 }) {
   return (
-    <div className="-mx-1 mb-4 flex snap-x gap-3 overflow-x-auto px-1 pb-1 md:mx-0 md:grid md:grid-cols-2 md:overflow-visible md:px-0 md:pb-0 xl:grid-cols-6">
+    <div className="ib-strip-filters mb-5" role="group" aria-label="Filter captures by status">
       {board.columns.map((column) => (
         <CaptureMetricCard
           key={column.id}

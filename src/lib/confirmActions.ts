@@ -24,7 +24,7 @@ export type EntityConfirmConfig = {
   destructive: boolean
 }
 
-export function buildEntityConfirm(kind: ConfirmActionKind, entityType: ConfirmEntityType, entityName: string): EntityConfirmConfig {
+export function buildEntityConfirm(kind: ConfirmActionKind, entityType: ConfirmEntityType, entityName: string, consequences: string[] = []): EntityConfirmConfig {
   const label = entityType.toLowerCase()
   if (kind === 'archive') {
     return {
@@ -38,7 +38,7 @@ export function buildEntityConfirm(kind: ConfirmActionKind, entityType: ConfirmE
 
   const deleteMessage = entityType === 'Workspace'
     ? `${entityName} and all related local records will be removed from this browser. Restore sample data or import a backup if you need to recover it.`
-    : `${entityName} will be removed from local browser data. Export a JSON backup first if you need to recover it later.`
+    : [`${entityName} will be removed from this browser.`, ...consequences, 'Export a JSON backup first if you may need it later.'].join(' ')
 
   return {
     title: `Delete ${label}?`,

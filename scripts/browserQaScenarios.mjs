@@ -34,11 +34,36 @@ export async function openSeededInfraBinder(page, baseUrl, resetOptions) {
   const demoButton = page.getByTestId('enter-demo')
   await demoButton.waitFor({ state: 'visible', timeout: 10_000 })
   await demoButton.click()
+  // The workspace code loads after the session is established.
+  await page.locator('#workspace-content').waitFor({ state: 'visible' })
+}
+
+/** A navigation fades the new page in; wait until that is done. */
+export async function settlePage(page) {
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  await page.waitForFunction(() => !document.getAnimations().some(({ id, playState }) => id === 'page-in' && playState === 'running'), null, { timeout: 15_000 })
+}
+
+/** Chooses a workspace in the header and waits until its first page is there, so no click lands on the old one. */
+export async function switchWorkspace(page, workspaceId) {
+  await page.locator('header select').selectOption(workspaceId)
+  await page.waitForURL((url) => url.pathname.startsWith(`/w/${workspaceId}/`))
+  await settlePage(page)
+}
+
+/** Confirms the sample restore and waits until the dialog has gone; it stays open while restoring and after an error. */
+export async function confirmSampleRestore(page) {
+  await page.getByTestId('reset-demo-confirm').click()
+  await page.getByTestId('reset-demo-dialog').waitFor({ state: 'hidden', timeout: 10_000 })
+  await settlePage(page)
 }
 
 export async function openPrimaryWorkspace(page, expectedText = 'Needs attention') {
-  const workspaceSelect = page.locator('header select')
-  if (await workspaceSelect.count()) await workspaceSelect.selectOption('ws-acme')
+  const workspaceSelect = page.locator('header select:visible')
+  if (await workspaceSelect.count()) {
+    await workspaceSelect.selectOption('ws-acme')
+    await settlePage(page)
+  }
   const openWorkspaceButton = page.getByRole('button', { name: 'Open workspace', exact: true }).first()
   if (await openWorkspaceButton.count()) await openWorkspaceButton.click()
   if (expectedText) await expectVisibleText(page, expectedText)

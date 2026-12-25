@@ -1,5 +1,5 @@
 import { clickButton, downloadFromButton, expectVisibleText, hasHorizontalOverflow, isReachable, resolveBrowserExecutable } from './browserQaHelpers.mjs'
-import { createBrowserQaSession, openSeededInfraBinder, assertNoConsoleErrors } from './browserQaScenarios.mjs'
+import { assertNoConsoleErrors, createBrowserQaSession, openSeededInfraBinder, switchWorkspace } from './browserQaScenarios.mjs'
 import { mkdtemp, mkdir, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -31,6 +31,7 @@ try {
   await clickButton(page, 'Save')
   await expectVisibleText(page, 'Vendor name already exists in this workspace.')
   await clickButton(page, 'Cancel')
+  await clickButton(page, 'Discard changes')
 
   await clickButton(page, 'Vendor')
   await page.getByLabel('Name', { exact: true }).fill('QA Vendor Support')
@@ -53,6 +54,8 @@ try {
   await page.getByLabel('Notes').fill('QA vendor created by browser automation.')
   await saveFormAndWaitClosed(page)
   await expectVisibleText(page, 'QA Vendor Support')
+  // Cost and account fields sit behind the card's detail disclosure.
+  await page.locator('[data-vendor-card="QA Vendor Support"] summary').click()
   await expectVisibleText(page, 'QA Operations')
 
   await clickButton(page, 'License')
@@ -114,7 +117,6 @@ try {
   await expectVisibleText(page, 'QA Vendor Support')
 
   await clickButton(page, 'Document Generator')
-  await page.getByLabel('Scope').selectOption('full workspace')
   await page.getByLabel('Document type').selectOption('renewal report')
   await page.locator('article').filter({ hasText: 'Renewal Report' }).first().waitFor({ state: 'visible', timeout: 10_000 })
   await page.locator('article').filter({ hasText: 'QA Support Portal Subscription' }).first().waitFor({ state: 'visible', timeout: 10_000 })
@@ -190,14 +192,14 @@ try {
   await page.getByRole('button', { name: 'Archive vendor' }).click()
   await page.locator('article').filter({ hasText: 'QA Vendor Support' }).waitFor({ state: 'hidden', timeout: 10_000 })
 
-  await page.locator('header select').selectOption('ws-nova')
+  await switchWorkspace(page, 'ws-nova')
   await clickButton(page, 'Search')
   await page.getByPlaceholder('Search active workspace...').fill('QA Vendor')
   await expectVisibleText(page, 'No Nova Accountancy results')
   if ((await page.getByText('QA Vendor Support', { exact: false }).count()) > 0) throw new Error('Nova workspace shows ACME QA vendor data')
 
   const desktopOverflow = await hasHorizontalOverflow(page)
-  await page.locator('header select').selectOption('ws-acme')
+  await switchWorkspace(page, 'ws-acme')
   await page.setViewportSize({ width: 390, height: 844 })
   await clickButton(page, 'More')
   const mobileOverflow = await hasHorizontalOverflow(page)

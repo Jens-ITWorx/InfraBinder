@@ -68,6 +68,7 @@ export function ContractCard({
       <Section title="Relations">
         {[...contract.linkedAssetIds.map((id) => data.assets.find((asset) => asset.id === id)?.name ?? id), ...contract.linkedServiceIds.map((id) => data.services.find((service) => service.id === id)?.name ?? id)].map((item) => <Badge key={item} tone="indigo">{item}</Badge>)}
       </Section>
+      <Section title="Notes"><p className="whitespace-pre-line text-sm leading-6 text-slate-700">{[contract.notes, contract.contactNotes].filter(Boolean).join('\n') || 'No notes documented.'}</p></Section>
       <AttachmentSection workspace={workspace} data={data} linkedObjectType="contract" linkedObjectId={contract.id} handlers={attachmentHandlers} />
       <ActivityCard events={entityActivity(data, contract.id)} />
       <CardActions onReviewed={() => lifecycle.onMarkReviewed(contract)} onNeedsReview={() => lifecycle.onMarkNeedsReview(contract)} onEdit={() => onEdit(contract)} onArchive={() => onArchive(contract)} onDelete={() => onDelete(contract)} />

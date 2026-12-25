@@ -1,17 +1,18 @@
 import { useState } from 'react'
 import { ListEditor, RelationSelector, TextAreaInput, TextInput } from '../../components/forms/FormControls'
-import { hasValidationErrors, validateProcedureDraft, type FormValidationResult } from '../../lib/forms'
+import { mayStore, validateProcedureDraft, type FormValidationResult } from '../../lib/forms'
 import { normalizeProcedureSteps, syncPlainProcedureSteps } from '../../lib/procedures'
 import type { Procedure, Workspace } from '../../types'
 import type { ScopedWorkspaceData } from '../../types/appContracts'
 import type { LocalFirstData } from '../../types/dataContracts'
 import { FormShell } from './EditorFormShell'
+import { newRecordId } from '../../lib/recordIds'
 import { ProcedureStepEditor } from './ProcedureStepEditor'
 
 export function ProcedureForm({ mode, item, workspace, data, scoped, onClose, onSave }: { mode: 'create' | 'edit'; item?: Procedure; workspace: Workspace; data: LocalFirstData; scoped: ScopedWorkspaceData; onClose: () => void; onSave: (procedure: Procedure) => void }) {
   const now = new Date().toISOString()
   const [draft, setDraft] = useState<Procedure>(() => item ?? {
-    id: `proc-${workspace.id}-${Date.now()}`,
+    id: newRecordId('proc', workspace.id),
     workspaceId: workspace.id,
     title: '',
     category: 'Support',
@@ -33,7 +34,7 @@ export function ProcedureForm({ mode, item, workspace, data, scoped, onClose, on
   const submit = () => {
     const result = validateProcedureDraft(draft, data, workspace.id)
     setValidation(result)
-    if (hasValidationErrors(result)) return
+    if (!mayStore(result, validation)) return
     onSave(syncPlainProcedureSteps({ ...draft, ...result.value, updatedAt: new Date().toISOString() } as Procedure))
   }
   const structuredSteps = draft.structuredSteps && (draft.structuredSteps.length > 0 || draft.steps.length === 0)

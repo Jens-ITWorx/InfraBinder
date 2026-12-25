@@ -1,6 +1,8 @@
 import type { Asset, Contract, KnownIssue, License, Location, Procedure, Service, Site, User, Vendor, Workspace } from '../types'
 import type { LocalFirstData } from '../types/dataContracts'
+import { validateIp } from './networkAddress'
 import { syncPlainProcedureSteps } from './procedures'
+import { containsSecretValue } from './secretPatterns'
 
 export interface FormValidationResult<T> {
   value: T
@@ -8,18 +10,16 @@ export interface FormValidationResult<T> {
   warnings: Record<string, string>
 }
 
-const forbiddenTextPattern = /\b(password|secret|token|api\s*key|apikey|private\s*key|license\s*key)\b/i
-const ipv4Pattern =
-  /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const datePattern = /^\d{4}-\d{2}-\d{2}$/
 
-export function filterWorkspaceRelationIds<T extends { id: string; workspaceId: string; archivedAt?: string }>(
+/** Links to archived records stay, so that restoring one brings its links back. */
+export function filterWorkspaceRelationIds<T extends { id: string; workspaceId: string }>(
   ids: string[] = [],
   items: T[],
   workspaceId: string,
 ) {
-  return ids.filter((id) => items.some((item) => item.id === id && item.workspaceId === workspaceId && !item.archivedAt))
+  return ids.filter((id) => items.some((item) => item.id === id && item.workspaceId === workspaceId))
 }
 
 export function validateWorkspaceDraft(draft: Partial<Workspace>): FormValidationResult<Partial<Workspace>> {
@@ -94,8 +94,8 @@ export function validateAssetDraft(draft: Partial<Asset>, data: LocalFirstData, 
   const errors: Record<string, string> = {}
   const warnings: Record<string, string> = {}
   if (!draft.name?.trim()) errors.name = 'Asset name is required.'
-  if (draft.ipAddress?.trim() && draft.ipAddress !== 'N/A' && !ipv4Pattern.test(draft.ipAddress.trim())) {
-    errors.ipAddress = 'Enter a valid IPv4 address.'
+  if (draft.ipAddress?.trim() && draft.ipAddress !== 'N/A' && !validateIp(draft.ipAddress)) {
+    errors.ipAddress = 'Enter a valid IP address.'
   }
   addSecretErrors(errors, {
     name: draft.name,
@@ -244,7 +244,7 @@ export function validateKnownIssueDraft(draft: Partial<KnownIssue>, data: LocalF
     workaround: draft.workaround,
     permanentFix: draft.permanentFix,
   })
-  const linkedObjects = [...data.assets, ...data.services, ...data.procedures, ...data.locations]
+  const linkedObjects = [...data.assets, ...data.services, ...data.procedures, ...data.locations, ...data.networkObjects]
   return {
     value: {
       ...draft,
@@ -310,6 +310,7 @@ export function validateLicenseDraft(draft: Partial<License>, data: LocalFirstDa
   if (draft.portalUrl?.trim() && !isValidHttpUrl(draft.portalUrl)) errors.portalUrl = 'Enter a valid URL.'
   validateDateField(errors, 'renewalDate', draft.renewalDate)
   validateDateField(errors, 'expiryDate', draft.expiryDate)
+  if (!(Number(draft.seatCount ?? 0) >= 0)) errors.seatCount = 'Enter zero or more seats.'
   addSecretErrors(errors, {
     name: draft.name,
     productName: draft.productName,
@@ -331,7 +332,7 @@ export function validateLicenseDraft(draft: Partial<License>, data: LocalFirstDa
       ...draft,
       workspaceId,
       seatCount: Number(draft.seatCount ?? 0),
-      vendorId: data.vendors.some((vendor) => vendor.id === draft.vendorId && vendor.workspaceId === workspaceId && !vendor.archivedAt) ? draft.vendorId : '',
+      vendorId: data.vendors.some((vendor) => vendor.id === draft.vendorId && vendor.workspaceId === workspaceId) ? draft.vendorId : '',
       assignedUserIds: filterWorkspaceRelationIds(draft.assignedUserIds, data.users, workspaceId),
       linkedAssetIds: filterWorkspaceRelationIds(draft.linkedAssetIds, data.assets, workspaceId),
       linkedServiceIds: filterWorkspaceRelationIds(draft.linkedServiceIds, data.services, workspaceId),
@@ -351,6 +352,7 @@ export function validateContractDraft(draft: Partial<Contract>, data: LocalFirst
   validateDateField(errors, 'startDate', draft.startDate)
   validateDateField(errors, 'endDate', draft.endDate)
   validateDateField(errors, 'renewalDate', draft.renewalDate)
+  if (draft.startDate && draft.endDate && draft.endDate < draft.startDate) errors.endDate ??= 'The end date is before the start date.'
   addSecretErrors(errors, {
     name: draft.name,
     supportLevel: draft.supportLevel,
@@ -375,7 +377,7 @@ export function validateContractDraft(draft: Partial<Contract>, data: LocalFirst
     value: {
       ...draft,
       workspaceId,
-      vendorId: data.vendors.some((vendor) => vendor.id === draft.vendorId && vendor.workspaceId === workspaceId && !vendor.archivedAt) ? draft.vendorId : '',
+      vendorId: data.vendors.some((vendor) => vendor.id === draft.vendorId && vendor.workspaceId === workspaceId) ? draft.vendorId : '',
       documentAttachmentIds: filterWorkspaceRelationIds(draft.documentAttachmentIds, data.attachments, workspaceId),
       linkedAssetIds: filterWorkspaceRelationIds(draft.linkedAssetIds, data.assets, workspaceId),
       linkedServiceIds: filterWorkspaceRelationIds(draft.linkedServiceIds, data.services, workspaceId),
@@ -391,11 +393,17 @@ export function hasValidationErrors(result: FormValidationResult<unknown>) {
   return Object.keys(result.errors).length > 0
 }
 
+/** A warning must have been on screen once before the record is stored with it. */
+export function mayStore(result: FormValidationResult<unknown>, shown: FormValidationResult<unknown> | undefined) {
+  if (hasValidationErrors(result)) return false
+  return !Object.keys(result.warnings).length || JSON.stringify(shown?.warnings) === JSON.stringify(result.warnings)
+}
+
 function addSecretErrors(errors: Record<string, string>, fields: Record<string, unknown>) {
   Object.entries(fields).forEach(([field, value]) => {
     const values = Array.isArray(value) ? value : [value]
-    if (values.some((item) => typeof item === 'string' && forbiddenTextPattern.test(item))) {
-      errors[field] = 'Remove password, secret, token or API key terms before saving.'
+    if (values.some(containsSecretValue)) {
+      errors[field] = 'This looks like a password, key or other secret value. Keep it in your password manager and refer to it here.'
     }
   })
 }

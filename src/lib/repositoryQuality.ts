@@ -1,4 +1,4 @@
-import type { Asset, Location, Procedure, Service, Site, Workspace } from '../types'
+import type { Asset, Location, Procedure, Service, Site, User } from '../types'
 import type { LocalFirstData } from '../types/dataContracts'
 import { syncPlainProcedureSteps } from './procedures'
 
@@ -11,45 +11,96 @@ export function normalizeAssetQuality(asset: Asset): Asset {
   }
 }
 
-export function normalizeSiteQuality(site: Site, data: LocalFirstData): Site {
+/** People had a stored score that never changed; derive it from the same kind of field checks as other records. */
+export function normalizeUserQuality(user: User): User {
+  const missing = [
+    !user.email?.trim(),
+    !user.role?.trim(),
+    !user.department?.trim(),
+    !user.siteId && !user.locationId,
+    !(user.assetIds?.length || user.serviceIds?.length),
+    !user.accessNotes?.trim(),
+    !user.supportNotes?.trim(),
+  ].filter(Boolean).length
+  return { ...user, qualityScore: scoreFromMissing(7, missing) }
+}
+
+export type PlacementIndex = {
+  assets: Map<string, Asset>
+  assetsBySite: Map<string, string[]>
+  assetsByLocation: Map<string, string[]>
+  servicesByAsset: Map<string, string[]>
+}
+
+export function buildPlacementIndex(data: LocalFirstData): PlacementIndex {
+  const index: PlacementIndex = { assets: new Map(), assetsBySite: new Map(), assetsByLocation: new Map(), servicesByAsset: new Map() }
+  const add = (map: Map<string, string[]>, key: string, id: string) => {
+    const ids = map.get(key)
+    if (ids) ids.push(id)
+    else map.set(key, [id])
+  }
+  for (const asset of data.assets) {
+    index.assets.set(asset.id, asset)
+    if (asset.archivedAt) continue
+    if (asset.siteId) add(index.assetsBySite, asset.siteId, asset.id)
+    if (asset.locationId) add(index.assetsByLocation, asset.locationId, asset.id)
+  }
+  for (const service of data.services) {
+    if (service.archivedAt) continue
+    for (const assetId of service.assetIds ?? []) add(index.servicesByAsset, assetId, service.id)
+  }
+  return index
+}
+
+/**
+ * Where an asset is recorded on the asset itself, that place wins, so a moved
+ * asset leaves its old site. What is only here because of an asset is
+ * remembered as derived; the rest was linked by hand and stays.
+ */
+function placeRecords(
+  place: { assetIds?: string[]; derivedAssetIds?: string[]; serviceIds?: string[]; derivedServiceIds?: string[] },
+  placedAssetIds: string[],
+  field: 'siteId' | 'locationId',
+  index: PlacementIndex,
+) {
+  const previouslyPlaced = new Set(place.derivedAssetIds)
   const assetIds = uniqueIds([
-    ...(site.assetIds ?? []),
-    ...data.assets.filter((asset) => asset.siteId === site.id && !asset.archivedAt).map((asset) => asset.id),
+    ...(place.assetIds ?? []).filter((id) => !previouslyPlaced.has(id) && !index.assets.get(id)?.[field]),
+    ...placedAssetIds,
   ])
-  const serviceIds = uniqueIds([
-    ...(site.serviceIds ?? []),
-    ...data.services
-      .filter((service) => (service.assetIds ?? []).some((assetId) => assetIds.includes(assetId)) && !service.archivedAt)
-      .map((service) => service.id),
-  ])
+  const viaAssets = uniqueIds(assetIds.flatMap((id) => index.servicesByAsset.get(id) ?? []))
+  const previouslyDerived = new Set(place.derivedServiceIds)
+  const linkedByHand = (place.serviceIds ?? []).filter((id) => !previouslyDerived.has(id))
+  const byHand = new Set(linkedByHand)
+  return {
+    assetIds,
+    derivedAssetIds: placedAssetIds,
+    serviceIds: uniqueIds([...linkedByHand, ...viaAssets]),
+    derivedServiceIds: viaAssets.filter((id) => !byHand.has(id)),
+  }
+}
+
+export function normalizeSiteQuality(site: Site, index: PlacementIndex): Site {
+  const placed = placeRecords(site, index.assetsBySite.get(site.id) ?? [], 'siteId', index)
   const missingFields = [
     !site.address?.trim() || site.address === 'N/A' ? 'Address' : '',
     !site.primaryContact?.trim() ? 'Primary contact' : '',
     !site.notes?.trim() ? 'Notes' : '',
-    !assetIds.length ? 'Linked assets' : '',
-    !serviceIds.length ? 'Linked services' : '',
+    !placed.assetIds.length ? 'Linked assets' : '',
+    !placed.serviceIds.length ? 'Linked services' : '',
   ].filter(Boolean)
-  return { ...site, assetIds, serviceIds, missingFields, qualityScore: scoreFromMissing(6, missingFields.length) }
+  return { ...site, ...placed, missingFields, qualityScore: scoreFromMissing(6, missingFields.length) }
 }
 
-export function normalizeLocationQuality(location: Location, data: LocalFirstData): Location {
-  const assetIds = uniqueIds([
-    ...(location.assetIds ?? []),
-    ...data.assets.filter((asset) => asset.locationId === location.id && !asset.archivedAt).map((asset) => asset.id),
-  ])
-  const serviceIds = uniqueIds([
-    ...(location.serviceIds ?? []),
-    ...data.services
-      .filter((service) => (service.assetIds ?? []).some((assetId) => assetIds.includes(assetId)) && !service.archivedAt)
-      .map((service) => service.id),
-  ])
+export function normalizeLocationQuality(location: Location, index: PlacementIndex): Location {
+  const placed = placeRecords(location, index.assetsByLocation.get(location.id) ?? [], 'locationId', index)
   const missingFields = [
     !location.siteId ? 'Site' : '',
     !location.type?.trim() ? 'Type' : '',
-    !assetIds.length && !serviceIds.length ? 'Linked assets or services' : '',
+    !placed.assetIds.length && !placed.serviceIds.length ? 'Linked assets or services' : '',
     !location.notes?.trim() ? 'Notes' : '',
   ].filter(Boolean)
-  return { ...location, assetIds, serviceIds, missingFields, qualityScore: scoreFromMissing(5, missingFields.length) }
+  return { ...location, ...placed, missingFields, qualityScore: scoreFromMissing(5, missingFields.length) }
 }
 
 export function normalizeServiceQuality(service: Service): Service {
@@ -78,13 +129,14 @@ export function normalizeProcedureQuality(procedure: Procedure): Procedure {
   return { ...normalized, requirements, steps, relatedAssetIds: procedure.relatedAssetIds ?? [], relatedServiceIds: procedure.relatedServiceIds ?? [], missingFields, qualityScore: scoreFromMissing(7, missingFields.length) }
 }
 
-export function normalizeWorkspaceQuality(workspace: Workspace, data: LocalFirstData): Workspace {
-  const assets = data.assets.filter((asset) => asset.workspaceId === workspace.id && !asset.archivedAt)
-  const services = data.services.filter((service) => service.workspaceId === workspace.id && !service.archivedAt)
-  const procedures = data.procedures.filter((procedure) => procedure.workspaceId === workspace.id && !procedure.archivedAt)
-  const scores = [...assets, ...services, ...procedures].map((item) => item.qualityScore)
-  const qualityScore = scores.length ? Math.round(scores.reduce((sum, score) => sum + score, 0) / scores.length) : workspace.qualityScore
-  return { ...workspace, qualityScore }
+export function averageQualityByWorkspace(data: LocalFirstData) {
+  const totals = new Map<string, { sum: number; count: number }>()
+  for (const item of [...data.assets, ...data.services, ...data.procedures]) {
+    if (item.archivedAt) continue
+    const total = totals.get(item.workspaceId) ?? { sum: 0, count: 0 }
+    totals.set(item.workspaceId, { sum: total.sum + item.qualityScore, count: total.count + 1 })
+  }
+  return new Map([...totals].map(([id, { sum, count }]) => [id, Math.round(sum / count)]))
 }
 
 export function deriveAssetMissingFields(asset: Asset) {
@@ -102,7 +154,7 @@ export function deriveAssetMissingFields(asset: Asset) {
 }
 
 function scoreFromMissing(requiredCount: number, missingCount: number) {
-  return Math.max(35, Math.round(((requiredCount - missingCount) / requiredCount) * 100))
+  return Math.max(0, Math.round(((requiredCount - missingCount) / requiredCount) * 100))
 }
 
 function uniqueIds(ids: string[]) {

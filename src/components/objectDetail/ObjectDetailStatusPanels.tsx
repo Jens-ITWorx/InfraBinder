@@ -1,7 +1,7 @@
 import { AlertTriangle, ChevronDown } from 'lucide-react'
 import type { AuditEvent, Workspace } from '../../types'
 import { formatRelativeTime } from '../../lib/browserFiles'
-import { Badge } from '../panels/StatusBadge'
+import { Badge, type BadgeTone } from '../panels/StatusBadge'
 import { EmptyState } from '../panels/EmptyState'
 
 export function ActivityCard({ events }: { events: AuditEvent[] }) {
@@ -29,14 +29,14 @@ export function ActivityCard({ events }: { events: AuditEvent[] }) {
 
 export function ScopeBadge({ workspace }: { workspace: Workspace }) {
   return (
-    <div className="flex items-center gap-2 text-xs text-[#777587]">
+    <div className="flex items-center gap-2 text-xs text-slate-500">
       <span className="h-1.5 w-1.5 rounded-full bg-indigo-500" />
       <span>In {workspace.name}</span>
     </div>
   )
 }
 
-export function RelationGroup({ title, items, tone }: { title: string; items: string[]; tone: 'slate' | 'blue' | 'indigo' | 'amber' }) {
+export function RelationGroup({ title, items, tone }: { title: string; items: string[]; tone: BadgeTone }) {
   const visibleItems = items.slice(0, 4)
   const hiddenItems = items.slice(4)
   return (
@@ -50,7 +50,7 @@ export function RelationGroup({ title, items, tone }: { title: string; items: st
   )
 }
 
-export function MissingChecklist({ fields }: { fields: string[] }) {
+export function MissingChecklist({ fields, onAddInfo }: { fields: string[]; onAddInfo?: () => void }) {
   return (
     <div className="grid w-full gap-2 md:grid-cols-2">
       {fields.map((field) => (
@@ -62,11 +62,7 @@ export function MissingChecklist({ fields }: { fields: string[] }) {
               <p className="mt-1 text-xs leading-5 text-amber-900">Add this before vendor escalation or documentation handover.</p>
             </div>
           </div>
-          <div className="mt-3 flex flex-wrap gap-2">
-            {['Add info', 'Defer'].map((action) => (
-              <button key={action} className="rounded-md border border-amber-300 bg-white px-2 py-1 text-xs font-medium text-amber-900 hover:bg-amber-100">{action}</button>
-            ))}
-          </div>
+          {onAddInfo && <button type="button" className="mt-3 rounded-md border border-amber-300 bg-white px-2 py-1 text-xs font-medium text-amber-900 hover:bg-amber-100" onClick={onAddInfo}>Add info</button>}
         </div>
       ))}
     </div>

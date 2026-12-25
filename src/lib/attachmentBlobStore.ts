@@ -1,5 +1,5 @@
 import type { Attachment } from '../types'
-import { scopedStorageName } from './browserStorageScope'
+import { currentBrowserStorageScope, scopedStorageName, type BrowserStorageScope } from './browserStorageScope'
 
 export interface AttachmentBlobRecord {
   attachmentId: string
@@ -81,9 +81,28 @@ export async function loadAttachmentBlobDataUrl(attachment: Attachment) {
 }
 
 export async function deleteAttachmentBlob(attachmentId: string) {
-  const db = await openAttachmentBlobDb()
+  await deleteAttachmentBlobs([attachmentId])
+}
+
+export async function deleteAttachmentBlobs(attachmentIds: string[], scope = currentBrowserStorageScope()) {
+  if (!attachmentIds.length) return
+  const db = await openAttachmentBlobDb(scopedStorageName(blobDatabase, scope))
   try {
-    await requestToPromise(db.transaction(storeName, 'readwrite').objectStore(storeName).delete(attachmentId))
+    await new Promise<void>((resolve, reject) => {
+      const transaction = db.transaction(storeName, 'readwrite')
+      transaction.oncomplete = () => resolve()
+      transaction.onabort = () => reject(transaction.error ?? new Error('Attachment files could not be deleted'))
+      for (const id of attachmentIds) transaction.objectStore(storeName).delete(id)
+    })
+  } finally {
+    db.close()
+  }
+}
+
+export async function listAttachmentBlobIds(scope: BrowserStorageScope) {
+  const db = await openAttachmentBlobDb(scopedStorageName(blobDatabase, scope))
+  try {
+    return (await requestToPromise(db.transaction(storeName, 'readonly').objectStore(storeName).getAllKeys())).map(String)
   } finally {
     db.close()
   }
@@ -99,11 +118,11 @@ export async function listAttachmentBlobRecords() {
 }
 
 /** Only migrate files referenced by permitted legacy records or rollback snapshots. */
-export async function migrateLegacyAttachmentFiles(ids: Set<string>) {
+export async function migrateLegacyAttachmentFiles(ids: Set<string>, targetScope: BrowserStorageScope) {
   if (!ids.size || typeof indexedDB === 'undefined') return
   const source = await openAttachmentBlobDb(blobDatabase)
   try {
-    const target = await openAttachmentBlobDb(scopedStorageName(blobDatabase, 'authenticated'))
+    const target = await openAttachmentBlobDb(scopedStorageName(blobDatabase, targetScope))
     try {
       for (const id of ids) {
         const record = await requestToPromise<AttachmentBlobRecord | undefined>(source.transaction(storeName).objectStore(storeName).get(id))

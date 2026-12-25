@@ -4,17 +4,19 @@ import type { Contract, Workspace } from '../../types'
 import type { LocalFirstData } from '../../types/dataContracts'
 import { RelationSelector, SelectInput, TextAreaInput, TextInput } from '../../components/forms/FormControls'
 import { attachmentCategoryLabel } from '../../lib/attachments'
-import { hasValidationErrors, validateContractDraft, type FormValidationResult } from '../../lib/forms'
+import { mayStore, validateContractDraft, type FormValidationResult } from '../../lib/forms'
 import { contractTypeLabel, contractTypeOptions } from '../../lib/vendors'
+import { newRecordId } from '../../lib/recordIds'
 import { FormShell } from './EditorFormShell'
+import { onlyId } from './formDefaults'
 
 export function ContractForm({ mode, item, workspace, data, scoped, onClose, onSave }: { mode: 'create' | 'edit'; item?: Contract; workspace: Workspace; data: LocalFirstData; scoped: ScopedWorkspaceData; onClose: () => void; onSave: (contract: Contract) => void }) {
   const now = new Date().toISOString()
   const [draft, setDraft] = useState<Contract>(() => item ?? {
-    id: `contract-${workspace.id}-${Date.now()}`,
+    id: newRecordId('contract', workspace.id),
     workspaceId: workspace.id,
     name: '',
-    vendorId: scoped.vendors[0]?.id ?? '',
+    vendorId: onlyId(scoped.vendors),
     contractType: 'support',
     startDate: '',
     endDate: '',
@@ -44,8 +46,7 @@ export function ContractForm({ mode, item, workspace, data, scoped, onClose, onS
   const submit = () => {
     const result = validateContractDraft(draft, data, workspace.id)
     setValidation(result)
-    if (hasValidationErrors(result)) return
-    if (Object.keys(result.warnings).length && JSON.stringify(validation?.warnings ?? {}) !== JSON.stringify(result.warnings)) return
+    if (!mayStore(result, validation)) return
     onSave({ ...draft, ...result.value, updatedAt: new Date().toISOString() } as Contract)
   }
   return (

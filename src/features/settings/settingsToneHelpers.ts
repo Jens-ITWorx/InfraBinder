@@ -1,13 +1,6 @@
 import type { DataSafetyLevel } from '../../lib/dataSafety'
 import type { IntegritySeverity } from '../../lib/dataIntegrity'
 
-export function dataSafetyTone(status: DataSafetyLevel): 'green' | 'amber' | 'red' | 'slate' {
-  if (status === 'ok') return 'green'
-  if (status === 'critical') return 'red'
-  if (status === 'warning') return 'amber'
-  return 'slate'
-}
-
 export function integrityTone(severity: IntegritySeverity) {
   if (severity === 'critical') return 'red'
   if (severity === 'warning') return 'amber'

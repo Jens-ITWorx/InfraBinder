@@ -4,45 +4,78 @@ import { normalizeInfraData } from './repository'
 import type { CsvImportPreview, CsvImportPreviewRow, CsvImportProfile, CsvImportReport, CsvImportType, CsvImportOptions } from './csvImportTypes'
 import { csvImportProfileLabel, csvImportTypeForProfile, csvImportTypeLabel } from './csvImportDefinitions'
 import { addImportedEntity, previewLabel, rowToDraft, validateDraft } from './csvImportDrafts'
-import { applyFieldMapping, safeParseImportRows } from './csvImportParsing'
+import { describeCsvDuplicates } from './csvImportDuplicates'
+import { fieldReader, overflowWarnings, rowContainsSecret, safeParseImportRows } from './csvImportParsing'
+import { uniqueImportId } from './csvImportReferences'
 
 export type { CsvFieldMapping, CsvImportFieldDefinition, CsvImportOptions, CsvImportPreview, CsvImportPreviewRow, CsvImportProfile, CsvImportReport, CsvImportType } from './csvImportTypes'
 export { buildCsvMappingSuggestions, csvImportProfileLabel, csvImportTypeForProfile, csvImportTypeLabel, getCsvImportFieldDefinitions } from './csvImportDefinitions'
 export { getImportSourceHeaders } from './csvImportParsing'
 
-const forbiddenTextPattern = /\b(password|secret|token|api\s*key|apikey|private\s*key|license\s*key)\b/i
-
 export function buildCsvImportPreview(data: LocalFirstData, workspaceId: string, importType: CsvImportType, csv: string, profile: CsvImportProfile = 'generic', options: CsvImportOptions = {}): CsvImportPreview {
-  const effectiveImportType = csvImportTypeForProfile(profile, importType)
-  const parsed = safeParseImportRows(csv)
-  if ('error' in parsed) return emptyPreview(effectiveImportType, profile, workspaceId, [parsed.error ?? 'Could not parse CSV/JSON input.'])
-  const parsedValue = parsed.value
-  if (!parsedValue.headers.length) {
-    return emptyPreview(effectiveImportType, profile, workspaceId, ['CSV must include a header row.'])
+  return planCsvImport(data, workspaceId, importType, csv, profile, options).preview
+}
+
+export function applyCsvImport(data: LocalFirstData, workspaceId: string, importType: CsvImportType, csv: string, profile: CsvImportProfile = 'generic', options: CsvImportOptions = {}): { data: LocalFirstData; report: CsvImportReport } {
+  const { preview, next, failed } = planCsvImport(data, workspaceId, importType, csv, profile, options)
+  const report: CsvImportReport = {
+    importType: preview.importType,
+    profile,
+    importedCount: preview.importableRows,
+    skippedCount: preview.skippedRows,
+    errorCount: failed ? 1 : preview.errorRows,
+    warningCount: preview.warningRows,
   }
-  const rows = parsedValue.rows.map((row, index) => {
-    const mappedRow = applyFieldMapping(row, options.mapping)
-    const draft = rowToDraft(data, workspaceId, effectiveImportType, mappedRow, index, profile)
-    const validation = validateDraft(data, workspaceId, effectiveImportType, draft)
-    const errors = Object.values(validation.errors)
-    const warnings = Object.values(validation.warnings)
-    const secretErrors = Object.values(row).some((value) => forbiddenTextPattern.test(value))
-      ? ['Remove password, secret, token or API key terms before importing.']
-      : []
-    const allErrors = [...errors, ...secretErrors]
-    const duplicateWarnings = warnings.filter((warning) => /already exists/i.test(warning))
-    const status: CsvImportPreviewRow['status'] = allErrors.length ? 'error' : duplicateWarnings.length ? 'skipped' : 'importable'
-    return {
-      rowNumber: index + 2,
-      label: previewLabel(effectiveImportType, draft),
-      status,
-      errors: allErrors,
-      warnings,
-    }
-  })
+  if (failed) return { data, report }
 
   return {
-    importType: effectiveImportType,
+    data: normalizeInfraData({
+      ...next,
+      auditEvents: appendAuditEvent(next.auditEvents ?? [], {
+        workspaceId,
+        entityType: 'Workspace',
+        entityId: workspaceId,
+        action: 'import',
+        summary: `CSV import completed for ${csvImportTypeLabel(preview.importType)} (${csvImportProfileLabel(profile)}): ${report.importedCount} imported, ${report.skippedCount} skipped`,
+      }),
+    }),
+    report,
+  }
+}
+
+/** Preview and import share this walk, so each row is checked against the workspace and the rows before it. */
+function planCsvImport(data: LocalFirstData, workspaceId: string, requestedType: CsvImportType, csv: string, profile: CsvImportProfile, options: CsvImportOptions) {
+  const importType = csvImportTypeForProfile(profile, requestedType)
+  const parsed = safeParseImportRows(csv)
+  if (parsed.error !== undefined) return { preview: emptyPreview(importType, profile, workspaceId, [parsed.error]), next: data, failed: true }
+  if (!parsed.value.headers.length) return { preview: emptyPreview(importType, profile, workspaceId, ['CSV must include a header row.']), next: data, failed: false }
+
+  const now = new Date().toISOString()
+  const takenIds = new Set(data[importType].map((item) => item.id))
+  const rowNumberById = new Map<string, number>()
+  let next = data
+  const rows = parsed.value.rows.map((row, index): CsvImportPreviewRow => {
+    const rowNumber = parsed.value.rowNumbers[index]
+    const warnings = overflowWarnings(parsed.value.overflow[index])
+    const draftErrors: Record<string, string> = {}
+    const draft = rowToDraft(next, workspaceId, importType, fieldReader(row, options.mapping), index, profile, warnings, draftErrors)
+    const validation = validateDraft(next, workspaceId, importType, draft)
+    const { duplicates, notes } = describeCsvDuplicates(next, importType, draft as Parameters<typeof describeCsvDuplicates>[2], rowNumberById)
+    const errors = Object.values({ ...validation.errors, ...draftErrors })
+    if (rowContainsSecret(row)) errors.push('Remove password, secret, token or API key terms before importing.')
+    const status = errors.length ? 'error' : duplicates.length ? 'skipped' : 'importable'
+    if (status === 'importable') {
+      const id = uniqueImportId(takenIds, draft.id)
+      rowNumberById.set(id, rowNumber)
+      next = addImportedEntity(next, workspaceId, importType, { ...validation.value, id }, now)
+    }
+    // The validator's own "already exists" warnings cannot tell this file from the workspace.
+    const otherWarnings = Object.values(validation.warnings).filter((warning) => !/already exists/i.test(warning))
+    return { rowNumber, label: previewLabel(importType, draft), status, errors, warnings: [...duplicates, ...notes, ...warnings, ...otherWarnings] }
+  })
+
+  const preview: CsvImportPreview = {
+    importType,
     profile,
     workspaceId,
     totalRows: rows.length,
@@ -58,56 +91,7 @@ export function buildCsvImportPreview(data: LocalFirstData, workspaceId: string,
       'Imports are scoped to the active workspace only.',
     ],
   }
-}
-
-export function applyCsvImport(data: LocalFirstData, workspaceId: string, importType: CsvImportType, csv: string, profile: CsvImportProfile = 'generic', options: CsvImportOptions = {}): { data: LocalFirstData; report: CsvImportReport } {
-  const effectiveImportType = csvImportTypeForProfile(profile, importType)
-  const preview = buildCsvImportPreview(data, workspaceId, effectiveImportType, csv, profile, options)
-  const parsed = safeParseImportRows(csv)
-  if ('error' in parsed) {
-    return {
-      data,
-      report: { importType: effectiveImportType, profile, importedCount: 0, skippedCount: 0, errorCount: 1, warningCount: 0 },
-    }
-  }
-  const parsedValue = parsed.value
-  const now = new Date().toISOString()
-  let next = data
-  let importedCount = 0
-
-  parsedValue.rows.forEach((row, index) => {
-    const previewRow = preview.rows[index]
-    if (previewRow?.status !== 'importable') return
-    const mappedRow = applyFieldMapping(row, options.mapping)
-    const draft = rowToDraft(next, workspaceId, effectiveImportType, mappedRow, index, profile)
-    const validation = validateDraft(next, workspaceId, effectiveImportType, draft)
-    if (Object.keys(validation.errors).length) return
-    next = addImportedEntity(next, workspaceId, effectiveImportType, validation.value, now)
-    importedCount += 1
-  })
-
-  const normalized = normalizeInfraData({
-    ...next,
-    auditEvents: appendAuditEvent(next.auditEvents ?? [], {
-      workspaceId,
-      entityType: 'Workspace',
-      entityId: workspaceId,
-      action: 'import',
-      summary: `CSV import completed for ${csvImportTypeLabel(effectiveImportType)} (${csvImportProfileLabel(profile)}): ${importedCount} imported, ${preview.skippedRows} skipped`,
-    }),
-  })
-
-  return {
-    data: normalized,
-    report: {
-      importType: effectiveImportType,
-      profile,
-      importedCount,
-      skippedCount: preview.skippedRows,
-      errorCount: preview.errorRows,
-      warningCount: preview.warningRows,
-    },
-  }
+  return { preview, next, failed: false }
 }
 
 function emptyPreview(importType: CsvImportType, profile: CsvImportProfile, workspaceId: string, warnings: string[]): CsvImportPreview {

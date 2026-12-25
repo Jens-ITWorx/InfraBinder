@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import type { Document, PackExport, Workspace } from '../../types'
 import type { LocalFirstData } from '../../types/dataContracts'
+import { documentsForWorkspace } from '../../lib/documents'
+import type { ObjectFocus } from '../../lib/objectFocus'
 import { PageHeader } from '../../components/panels/PageHeader'
 import { EmptyState } from '../../components/panels/EmptyState'
 import {
@@ -11,16 +13,19 @@ import {
 import { RegenerationPreviewPanel } from './DocumentationRegenerationPreview'
 import { DocumentPreview } from './DocumentPrimitives'
 import { useDocumentationCenterWorkflow } from './useDocumentationCenterWorkflow'
+import { useObjectFocus } from '../shared/useObjectFocus'
 
 type DocumentationCenterViewProps = {
   workspace: Workspace
   data: LocalFirstData
   onArchiveDocument: (document: Document) => void
   onArchivePack: (packExport: PackExport) => void
-  onRegenerateDocument: (document: Document) => void
+  /** Returns why it failed, or nothing when the new version was saved. */
+  onRegenerateDocument: (document: Document) => string | undefined
   onMarkReviewed: (document: Document) => void
   onMarkApproved: (document: Document) => void
   onRevertDraft: (document: Document) => void
+  objectFocus?: ObjectFocus
 }
 
 export function DocumentationCenterView({
@@ -32,6 +37,7 @@ export function DocumentationCenterView({
   onMarkReviewed,
   onMarkApproved,
   onRevertDraft,
+  objectFocus,
 }: DocumentationCenterViewProps) {
   const documentation = useDocumentationCenterWorkflow({ workspace, data, onRegenerateDocument })
   const [selectedDocumentId, setSelectedDocumentId] = useState('')
@@ -42,6 +48,10 @@ export function DocumentationCenterView({
       setSelectedDocumentId(documentation.documents[0].id)
     }
   }, [documentation.documents, selectedDocumentId])
+  useObjectFocus(objectFocus, documentsForWorkspace(data, workspace.id), (id) => {
+    setSelectedDocumentId(id)
+    documentation.setDocumentStatusFilter('all')
+  })
 
   return (
     <section>

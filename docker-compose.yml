@@ -8,6 +8,11 @@ services:
     image: ${IMAGE_NAME:-infrabinder:latest}
     container_name: ${APP_NAME:-InfraBinder}
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "5"
     mem_limit: 1024m
     memswap_limit: 1024m
     init: true
@@ -34,6 +39,9 @@ services:
       PUBLIC_APP_URL: ${PUBLIC_APP_URL:-https://infrabinder.example.com}
       SESSION_SECRET: ${SESSION_SECRET:?SESSION_SECRET is required and must contain at least 32 random characters}
       SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-true}
+      SESSION_COOKIE_NAME: ${SESSION_COOKIE_NAME:-ib_session}
+      SESSION_TTL_SECONDS: ${SESSION_TTL_SECONDS:-43200}
+      SESSION_IDLE_TIMEOUT_SECONDS: ${SESSION_IDLE_TIMEOUT_SECONDS:-3600}
       LOCAL_ADMIN_EMAIL: ${LOCAL_ADMIN_EMAIL:-admin@example.com}
       LOCAL_ADMIN_NAME: ${LOCAL_ADMIN_NAME:-InfraBinder Administrator}
       LOCAL_ADMIN_TITLE: ${LOCAL_ADMIN_TITLE:-Homelab Operator}
@@ -47,8 +55,14 @@ services:
       ALLOW_DEMO_ENTRA: "true"
       HOMELAB_ALLOWED_EMAILS: ${HOMELAB_ALLOWED_EMAILS:-admin@example.com}
       HOMELAB_DATASET_PATH: ${HOMELAB_DATASET_PATH:-}
+      SYNC_MAX_WORKSPACES_PER_ACCOUNT: ${SYNC_MAX_WORKSPACES_PER_ACCOUNT:-100}
+      SYNC_MAX_BYTES_PER_ACCOUNT: ${SYNC_MAX_BYTES_PER_ACCOUNT:-104857600}
+      SYNC_WRITES_PER_MINUTE: ${SYNC_WRITES_PER_MINUTE:-30}
       GATEWAY_BIND_HOST: "127.0.0.1"
+      # Nginx in this container is the only hop the gateway sees. Which proxies in front of the
+      # container may report the visitor's address is set with TRUSTED_PROXY_RANGES.
       TRUST_PROXY_HOPS: "1"
+      TRUSTED_PROXY_RANGES: ${TRUSTED_PROXY_RANGES:-docker}
       STATE_DIR: /data
       APP_VERSION: ${APP_VERSION:-2.16.0}
       APP_COMMIT: ${APP_COMMIT:-unknown}
@@ -60,12 +74,23 @@ services:
       predeploy-backup:
         condition: service_completed_successfully
 
-  # Run-once verified SQLite snapshot before Compose replaces the running
-  # container during a regular Compose deployment. Snapshots accumulate in
-  # /data/backups for operator retention.
+  # Run-once verified SQLite snapshot in /data/backups; the newest ones are kept.
+  #
+  # Run it yourself before an upgrade, while the old container still serves:
+  #   docker compose build && docker compose run --rm --no-deps predeploy-backup && docker compose up -d
+  # A failed backup then stops the upgrade and nothing has changed.
+  #
+  # During `up` it is only a safety net that keeps the new gateway from migrating a database
+  # without a copy. Compose has removed the old container by then, so a failure leaves the site
+  # down (the data is untouched) until the cause is fixed and `up` runs again.
   predeploy-backup:
     image: ${IMAGE_NAME:-infrabinder:latest}
     restart: "no"
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "5"
     init: true
     user: "10001:10001"
     read_only: true
@@ -80,6 +105,7 @@ services:
     environment:
       STATE_DIR: /data
       RELEASE_ID: ${APP_COMMIT:-unknown}
+      PREDEPLOY_BACKUP_KEEP: ${PREDEPLOY_BACKUP_KEEP:-5}
     volumes:
       - infrabinder-auth-state:/data
     tmpfs:

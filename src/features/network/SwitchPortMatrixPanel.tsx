@@ -4,6 +4,12 @@ import { buildSwitchPortMatrix } from '../../lib/networkReports'
 import { Badge } from '../../components/panels/StatusBadge'
 import { EmptyState } from '../../components/panels/EmptyState'
 
+type SwitchPortRow = ReturnType<typeof buildSwitchPortMatrix>['rows'][number]
+
+function patchPath(row: SwitchPortRow) {
+  return row.patchPanelName ? `${row.patchPanelName} / ${row.patchPortLabel}` : 'Not documented'
+}
+
 export function SwitchPortMatrixPanel({
   workspace,
   rows,
@@ -11,7 +17,7 @@ export function SwitchPortMatrixPanel({
   onDownloadCsv,
 }: {
   workspace: Workspace
-  rows: ReturnType<typeof buildSwitchPortMatrix>['rows']
+  rows: SwitchPortRow[]
   missingCount: number
   onDownloadCsv: () => void
 }) {
@@ -54,7 +60,7 @@ export function SwitchPortMatrixPanel({
                     <td className="px-4 py-3"><code className="network-port-label">{row.portLabel}</code></td>
                     <td className="px-4 py-3"><Badge tone="slate">{row.status}</Badge></td>
                     <td className="px-4 py-3">{row.vlanId ?? 'Not documented'}</td>
-                    <td className="px-4 py-3">{row.patchPanelName || 'Not linked'}</td>
+                    <td className="px-4 py-3">{patchPath(row)}</td>
                     <td className="px-4 py-3">{row.locationNames.join(', ') || 'None linked'}</td>
                     <td className="px-4 py-3">{row.assetNames.join(', ') || 'None linked'}</td>
                     <td className="px-4 py-3">{row.reviewStatus}</td>
@@ -77,7 +83,7 @@ export function SwitchPortMatrixPanel({
                 <dl className="grid gap-1 text-xs text-slate-600">
                   <div><dt className="inline font-medium text-slate-800">Location: </dt><dd className="inline">{row.locationNames.join(', ') || 'None linked'}</dd></div>
                   <div><dt className="inline font-medium text-slate-800">Asset: </dt><dd className="inline">{row.assetNames.join(', ') || 'None linked'}</dd></div>
-                  <div><dt className="inline font-medium text-slate-800">Patch: </dt><dd className="inline">{row.patchPanelName || 'Not linked'}</dd></div>
+                  <div><dt className="inline font-medium text-slate-800">Patch: </dt><dd className="inline">{patchPath(row)}</dd></div>
                   <div><dt className="inline font-medium text-slate-800">Review: </dt><dd className="inline">{row.reviewStatus}</dd></div>
                   {row.missingInfo.length ? <div><dt className="inline font-medium text-amber-800">Missing: </dt><dd className="inline text-amber-800">{row.missingInfo.join(', ')}</dd></div> : null}
                 </dl>

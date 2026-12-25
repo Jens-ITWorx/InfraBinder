@@ -1,5 +1,5 @@
-import { clickButton, hasHorizontalOverflow, isReachable, resolveBrowserExecutable, stopServer, waitForServer } from './browserQaHelpers.mjs'
-import { createBrowserQaSession, openSeededInfraBinder, assertNoConsoleErrors, openPrimaryWorkspace, openMobileNavigationItem } from './browserQaScenarios.mjs'
+import { awaitDownload, clickButton, hasHorizontalOverflow, isReachable, resolveBrowserExecutable, stopServer, waitForServer } from './browserQaHelpers.mjs'
+import { assertNoConsoleErrors, createBrowserQaSession, openMobileNavigationItem, openPrimaryWorkspace, openSeededInfraBinder, switchWorkspace } from './browserQaScenarios.mjs'
 import { unzipSync, strFromU8 } from 'fflate'
 import { mkdtemp, mkdir, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -183,7 +183,7 @@ try {
   if (!JSON.stringify(allJson).includes('Nova Accountancy')) throw new Error('All-data JSON export should include Nova workspace data')
   if (JSON.stringify(allJson).includes('blobDataUrl')) throw new Error('All-data JSON export contains blobDataUrl')
 
-  await page.locator('header select').selectOption('ws-nova')
+  await switchWorkspace(page, 'ws-nova')
   await clickButton(page, 'Pack Builder')
   const novaPack = await downloadAndUnzip(page, 'Generate ZIP', downloadDir)
   assertZipContains(novaPack, ['01_workspace_overview.md', 'data_export.json'], 'Nova full workspace pack')
@@ -259,9 +259,7 @@ async function downloadTextFromButton(page, buttonName, downloadDir) {
 }
 
 async function downloadFromButton(page, buttonName, downloadDir) {
-  const downloadPromise = page.waitForEvent('download', { timeout: 15_000 })
-  await page.getByRole('button', { name: buttonName, exact: true }).first().click()
-  const download = await downloadPromise
+  const download = await awaitDownload(page, () => page.getByRole('button', { name: buttonName, exact: true }).first().click())
   const filename = download.suggestedFilename()
   const path = join(downloadDir, `${Date.now()}-${filename}`)
   await download.saveAs(path)

@@ -1,10 +1,10 @@
-import type { Asset, CaptureNote, CaptureStatus, Service } from '../types'
+import type { Asset, AttachmentLinkedObjectType, CaptureNote, CaptureStatus, Service } from '../types'
 import type { CaptureConversionState } from '../types/captureContracts'
 import type { LocalFirstData } from '../types/dataContracts'
 import type { AuditEventInput } from './lifecycle'
 import { normalizeCaptureStatus } from './captureStatus'
 import { appendCapturedText, captureTitle } from './captureText'
-import type { CaptureBulkAction, CaptureBulkActionResult } from './captureTypes'
+import type { CaptureBulkAction, CaptureBulkActionResult, CaptureNoteOutput } from './captureTypes'
 import { sanitizeCaptureLinkedObjectIds } from './captureValidation'
 
 export function appendCaptureToAssetNote(asset: Asset, note: CaptureNote): Asset {
@@ -13,6 +13,38 @@ export function appendCaptureToAssetNote(asset: Asset, note: CaptureNote): Asset
 
 export function appendCaptureToServiceNote(service: Service, note: CaptureNote): Service {
   return { ...service, notes: appendCapturedText(service.notes, note.rawText), updatedAt: new Date().toISOString() }
+}
+
+export const captureNoteTargets = {
+  asset_note: { collection: 'assets', linkedObjectType: 'asset', entityType: 'Asset', label: 'asset' },
+  service_note: { collection: 'services', linkedObjectType: 'service', entityType: 'Service', label: 'service' },
+  location_note: { collection: 'locations', linkedObjectType: 'location', entityType: 'Location', label: 'location' },
+  vendor_note: { collection: 'vendors', linkedObjectType: 'vendor', entityType: 'Vendor', label: 'vendor' },
+  network_note: { collection: 'networkObjects', linkedObjectType: 'networkObject', entityType: 'NetworkObject', label: 'network' },
+} as const satisfies Record<CaptureNoteOutput, { collection: keyof LocalFirstData; linkedObjectType: AttachmentLinkedObjectType; entityType: string; label: string }>
+
+/** A processed capture leaves the inbox, so files left on it would be out of reach. */
+export function moveCaptureEvidence(data: LocalFirstData, noteId: string, linkedObjectType: AttachmentLinkedObjectType, linkedObjectId: string, now: string) {
+  return data.attachments.map((attachment) => attachment.linkedObjectType === 'captureNote' && attachment.linkedObjectId === noteId
+    ? { ...attachment, linkedObjectType, linkedObjectId, updatedAt: now }
+    : attachment)
+}
+
+/** Adds the text and the evidence to the first linked object of that kind; undefined when there is none. */
+export function addCaptureToNotes(data: LocalFirstData, note: CaptureNote, output: CaptureNoteOutput, now: string) {
+  const { collection, linkedObjectType } = captureNoteTargets[output]
+  const items = data[collection] as { id: string; workspaceId: string; name: string; notes?: string; archivedAt?: string }[]
+  const target = items.find((item) => item.workspaceId === note.workspaceId && !item.archivedAt && note.linkedObjectIds.includes(item.id))
+  if (!target) return undefined
+  return {
+    target,
+    data: {
+      ...data,
+      [collection]: items.map((item) => item.id === target.id ? { ...item, notes: appendCapturedText(item.notes ?? '', note.rawText), updatedAt: now } : item),
+      captureNotes: data.captureNotes.map((item) => item.id === note.id ? markCaptureProcessed(item, now) : item),
+      attachments: moveCaptureEvidence(data, note.id, linkedObjectType, target.id, now),
+    } as LocalFirstData,
+  }
 }
 
 export function markCaptureProcessed<T extends CaptureNote>(note: T, now = new Date().toISOString()): T {
@@ -91,40 +123,12 @@ export function applyCaptureBulkAction(
   }
 
   if (action.type === 'process_as_notes') {
-    const captureNotes = next.captureNotes.map((note) => {
-      if (!selected.has(note.id)) return note
-      if (note.workspaceId !== workspaceId || note.archivedAt) {
-        skippedIds.push(note.id)
-        return note
-      }
-      const target = firstNoteTarget(next, note, workspaceId)
-      if (!target) {
-        skippedIds.push(note.id)
-        return note
-      }
-      updatedIds.push(note.id)
-      return markCaptureProcessed(note, now)
+    data.captureNotes.filter((note) => selected.has(note.id)).forEach((note) => {
+      const added = note.workspaceId === workspaceId && !note.archivedAt
+        && (addCaptureToNotes(next, note, 'asset_note', now) ?? addCaptureToNotes(next, note, 'service_note', now) ?? addCaptureToNotes(next, note, 'location_note', now))
+      if (added) next = added.data
+      ;(added ? updatedIds : skippedIds).push(note.id)
     })
-    next = {
-      ...next,
-      assets: next.assets.map((asset) => {
-        const notesForAsset = next.captureNotes.filter((note) => selected.has(note.id) && note.workspaceId === workspaceId && note.linkedObjectIds.includes(asset.id) && firstNoteTarget(next, note, workspaceId)?.type === 'asset')
-        return notesForAsset.reduce((current, note) => appendCaptureToAssetNote(current, note), asset)
-      }),
-      services: next.services.map((service) => {
-        const notesForService = next.captureNotes.filter((note) => selected.has(note.id) && note.workspaceId === workspaceId && note.linkedObjectIds.includes(service.id) && firstNoteTarget(next, note, workspaceId)?.type === 'service')
-        return notesForService.reduce((current, note) => appendCaptureToServiceNote(current, note), service)
-      }),
-      locations: next.locations.map((location) => {
-        const notesForLocation = next.captureNotes.filter((note) => selected.has(note.id) && note.workspaceId === workspaceId && note.linkedObjectIds.includes(location.id) && firstNoteTarget(next, note, workspaceId)?.type === 'location')
-        return notesForLocation.reduce((current, note) => ({
-          ...current,
-          notes: appendCapturedText(current.notes, note.rawText),
-          updatedAt: now,
-        }), location)
-      }),
-      captureNotes,
-    }
   }
 
   ids.forEach((id) => {
@@ -149,24 +153,14 @@ export function applyConvertedCapture(
   const note = state.captureNotes.find((item) => item.id === conversion.captureId)
   if (!note) return { next, events: [] as AuditEventInput[] }
   const processed = markCaptureProcessed(note)
-  const convertedObject = target === 'knownIssue'
-    ? next.knownIssues.find((item) => item.workspaceId === note.workspaceId && item.title === captureTitle(note) && !state.knownIssues.some((existing) => existing.id === item.id))
-    : next.procedures.find((item) => item.workspaceId === note.workspaceId && item.title === captureTitle(note) && !state.procedures.some((existing) => existing.id === item.id))
-  const relinkedAttachments = convertedObject
-    ? next.attachments.map((attachment) => attachment.linkedObjectType === 'captureNote' && attachment.linkedObjectId === note.id
-      ? {
-          ...attachment,
-          linkedObjectType: target === 'knownIssue' ? 'knownIssue' as const : 'procedure' as const,
-          linkedObjectId: convertedObject.id,
-          updatedAt: new Date().toISOString(),
-        }
-      : attachment)
-    : next.attachments
+  const collection = target === 'knownIssue' ? 'knownIssues' : 'procedures'
+  // The title may have been edited in the form, so the new object is the one that was not there before.
+  const created = next[collection].find((item) => item.workspaceId === note.workspaceId && !state[collection].some((existing) => existing.id === item.id))
   return {
     next: {
       ...next,
       captureNotes: next.captureNotes.map((item) => item.id === note.id ? processed : item),
-      attachments: relinkedAttachments,
+      attachments: created ? moveCaptureEvidence(next, note.id, target, created.id, new Date().toISOString()) : next.attachments,
     },
     events: [{
       workspaceId: note.workspaceId,
@@ -176,14 +170,4 @@ export function applyConvertedCapture(
       summary: `Capture note ${captureTitle(note)} processed into ${convertedLabel}`,
     }],
   }
-}
-
-function firstNoteTarget(data: LocalFirstData, note: CaptureNote, workspaceId: string): { type: 'asset' | 'service' | 'location'; id: string } | null {
-  const asset = data.assets.find((item) => item.workspaceId === workspaceId && !item.archivedAt && note.linkedObjectIds.includes(item.id))
-  if (asset) return { type: 'asset', id: asset.id }
-  const service = data.services.find((item) => item.workspaceId === workspaceId && !item.archivedAt && note.linkedObjectIds.includes(item.id))
-  if (service) return { type: 'service', id: service.id }
-  const location = data.locations.find((item) => item.workspaceId === workspaceId && !item.archivedAt && note.linkedObjectIds.includes(item.id))
-  if (location) return { type: 'location', id: location.id }
-  return null
 }

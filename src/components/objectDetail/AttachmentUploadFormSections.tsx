@@ -6,6 +6,7 @@ import {
 } from '../../lib/attachments'
 import { Badge } from '../panels/StatusBadge'
 import { SelectInput } from '../forms/FormControls'
+import { allowSameFileAgain } from '../../lib/browserFiles'
 
 export function AttachmentFileInputs({
   file,
@@ -39,7 +40,7 @@ export function AttachmentFileInputs({
         <input
           data-testid="attachment-file-input"
           className="block w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"
-          type="file"
+          type="file" onClick={allowSameFileAgain}
           onChange={(event) => onFileChange(event.target.files?.[0] ?? null)}
         />
         <span className="mt-2 block text-xs text-slate-500">{file ? `Selected: ${file.name}` : 'Drop a file here or browse from this device.'}</span>
@@ -49,7 +50,7 @@ export function AttachmentFileInputs({
         <input
           data-testid="attachment-camera-input"
           className="block w-full rounded-lg border border-indigo-200 bg-white px-3 py-2 text-sm"
-          type="file"
+          type="file" onClick={allowSameFileAgain}
           accept="image/*"
           capture="environment"
           onChange={(event) => {

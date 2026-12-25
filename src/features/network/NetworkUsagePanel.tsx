@@ -16,33 +16,34 @@ export function NetworkUsagePanel({
 }) {
   const gapCount = usage.duplicateVlans.length + usage.vlansWithoutSubnet.length + usage.orphanedIpRecords.length + usage.subnets.reduce((count, subnet) => count + subnet.outsideIpIds.length, 0)
   return (
-    <div className="mb-4 rounded-lg border border-[#dedce8] bg-white p-4 shadow-[0_1px_2px_rgba(26,27,34,0.04)]">
+    <div className="mb-4 rounded-lg border border-slate-200 bg-white p-4">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div>
           <div className="ib-kicker">Network capacity</div>
-          <h3 className="mt-0.5 text-sm font-semibold text-[#272832]">Subnet and VLAN usage</h3>
-          <p className="text-xs text-[#696878]">Capacity, IP status counts and documentation gaps for {workspaceName}.</p>
+          <h3 className="mt-0.5 text-sm font-semibold text-slate-900">Subnet and VLAN usage</h3>
+          <p className="text-xs text-slate-600">IP allocation, duplicate VLANs and address mapping issues for {workspaceName}.</p>
         </div>
-        <Badge tone={gapCount ? 'amber' : 'green'}>{gapCount} {gapCount === 1 ? 'gap' : 'gaps'}</Badge>
+        <Badge tone={gapCount ? 'amber' : 'green'}>{gapCount} {gapCount === 1 ? 'mapping issue' : 'mapping issues'}</Badge>
       </div>
       {usage.subnets.length
         ? (
-            <div className="grid gap-3 lg:grid-cols-2">
+            <div className="grid gap-3 lg:grid-cols-2 [&>*:only-child]:col-span-full">
               {usage.subnets.map((subnet) => {
-                const tracked = subnet.used + subnet.reserved + subnet.available + subnet.unknown + subnet.conflict
-                const unallocated = Math.max(0, subnet.capacity - tracked)
+                const unallocated = Math.max(0, subnet.capacity - subnet.documented)
                 const utilization = subnet.capacity ? Math.round(((subnet.used + subnet.reserved + subnet.conflict) / subnet.capacity) * 100) : 0
                 return (
-                  <div key={subnet.subnetId} className="rounded-md border border-[#e4e2eb] bg-[#f8f6fc] p-3.5">
+                  <div key={subnet.subnetId} className="rounded-md border border-slate-200 bg-slate-50 p-3.5">
                     <div className="grid items-center gap-4 sm:grid-cols-[auto_minmax(0,1fr)]">
-                      <CircularMetric value={utilization} label="Allocated" detail={`${subnet.capacity} usable addresses`} tone={subnet.conflict ? 'rose' : utilization >= 80 ? 'amber' : 'indigo'} size="sm" />
+                      {subnet.capacity
+                        ? <CircularMetric value={utilization} label="Allocated" detail={`${subnet.capacity} usable addresses`} tone={subnet.conflict ? 'rose' : utilization >= 80 ? 'amber' : 'indigo'} size="sm" />
+                        : <p className="text-xs text-slate-500">{subnet.cidr.includes(':') ? 'IPv6 range: no percentage' : 'Capacity unknown'}</p>}
                       <div className="min-w-0">
                         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                           <div>
                             <p className="text-sm font-semibold text-slate-900">{subnet.name}</p>
                             <p className="text-xs text-slate-500">{subnet.cidr || 'CIDR missing'}{subnet.vlanId ? ` - VLAN ${subnet.vlanId}` : ''}</p>
                           </div>
-                          <Badge tone={subnet.outsideIpIds.length || subnet.conflict ? 'amber' : 'blue'}>{tracked} tracked</Badge>
+                          <Badge tone={subnet.outsideIpIds.length || subnet.conflict ? 'amber' : 'blue'}>{subnet.documented} tracked</Badge>
                         </div>
                         <MetricStack
                           label={`${subnet.name} address capacity`}
@@ -52,7 +53,7 @@ export function NetworkUsagePanel({
                             { label: 'Available', value: subnet.available, tone: 'emerald' },
                             { label: 'Unknown', value: subnet.unknown, tone: 'amber' },
                             { label: 'Conflicts', value: subnet.conflict, tone: 'rose' },
-                            { label: 'Unallocated', value: unallocated, tone: 'slate' },
+                            ...(subnet.capacity ? [{ label: 'Unallocated', value: unallocated, tone: 'slate' as const }] : []),
                           ]}
                         />
                       </div>

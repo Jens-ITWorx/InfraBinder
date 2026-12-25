@@ -3,17 +3,19 @@ import type { ScopedWorkspaceData } from '../../types/appContracts'
 import type { License, Workspace } from '../../types'
 import type { LocalFirstData } from '../../types/dataContracts'
 import { RelationSelector, SelectInput, TextAreaInput, TextInput } from '../../components/forms/FormControls'
-import { hasValidationErrors, validateLicenseDraft, type FormValidationResult } from '../../lib/forms'
+import { mayStore, validateLicenseDraft, type FormValidationResult } from '../../lib/forms'
 import { licenseTypeLabel, licenseTypeOptions } from '../../lib/vendors'
+import { newRecordId } from '../../lib/recordIds'
 import { FormShell } from './EditorFormShell'
+import { onlyId } from './formDefaults'
 
 export function LicenseForm({ mode, item, workspace, data, scoped, onClose, onSave }: { mode: 'create' | 'edit'; item?: License; workspace: Workspace; data: LocalFirstData; scoped: ScopedWorkspaceData; onClose: () => void; onSave: (license: License) => void }) {
   const now = new Date().toISOString()
   const [draft, setDraft] = useState<License>(() => item ?? {
-    id: `license-${workspace.id}-${Date.now()}`,
+    id: newRecordId('license', workspace.id),
     workspaceId: workspace.id,
     name: '',
-    vendorId: scoped.vendors[0]?.id ?? '',
+    vendorId: onlyId(scoped.vendors),
     licenseType: 'subscription',
     productName: '',
     seatCount: 0,
@@ -38,8 +40,7 @@ export function LicenseForm({ mode, item, workspace, data, scoped, onClose, onSa
   const submit = () => {
     const result = validateLicenseDraft(draft, data, workspace.id)
     setValidation(result)
-    if (hasValidationErrors(result)) return
-    if (Object.keys(result.warnings).length && JSON.stringify(validation?.warnings ?? {}) !== JSON.stringify(result.warnings)) return
+    if (!mayStore(result, validation)) return
     onSave({ ...draft, ...result.value, updatedAt: new Date().toISOString() } as License)
   }
   return (

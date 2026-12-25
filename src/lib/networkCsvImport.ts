@@ -1,18 +1,24 @@
 import type { IpAddressRecord, NetworkObject, NetworkObjectType } from '../types'
 import type { LocalFirstData } from '../types/dataContracts'
+import { overflowWarnings, parseCsvRows, rowContainsSecret } from './csvImportParsing'
+import { importPlace, importReference, importReferences, normalize, splitImportList, uniqueImportId } from './csvImportReferences'
+import { ipKey, parseCidr } from './networkAddress'
+import { portName, syncPortLinks } from './networkPorts'
 import type { NetworkCsvImportPreview, NetworkCsvImportPreviewRow, NetworkCsvImportResult, NetworkCsvImportType, NetworkData } from './networkTypes'
+import { networkTypeLabel } from './networkUtils'
 import { validateIpAddressRecordDraft, validateNetworkObjectDraft } from './networkValidation'
-import { sameText } from './networkUtils'
 
-const networkCsvImportLabels: Record<NetworkCsvImportType, string> = {
-  vlans: 'VLAN',
-  subnets: 'Subnet',
-  ip_records: 'IP record',
-  switch_ports: 'Switch port',
-  patch_ports: 'Patch port',
-  access_points: 'Access point',
-  ssids: 'SSID',
+const objectTypes: Record<Exclude<NetworkCsvImportType, 'ip_records'>, NetworkObjectType> = {
+  vlans: 'vlan',
+  subnets: 'subnet',
+  switch_ports: 'switch_port',
+  patch_ports: 'patch_port',
+  access_points: 'access_point',
+  ssids: 'ssid',
 }
+
+type Draft = Partial<Omit<NetworkObject, 'status'>> & Partial<Omit<IpAddressRecord, 'status'>> & { status?: NetworkObject['status'] | IpAddressRecord['status'] }
+type Cells = (...keys: string[]) => string
 
 export function buildNetworkCsvImportPreview(
   data: NetworkData,
@@ -20,53 +26,7 @@ export function buildNetworkCsvImportPreview(
   importType: NetworkCsvImportType,
   csv: string,
 ): NetworkCsvImportPreview {
-  const parsed = parseCsv(csv)
-  if (!parsed.headers.length) {
-    return {
-      importType,
-      totalRows: 0,
-      importableRows: 0,
-      skippedRows: 0,
-      errorRows: 0,
-      warningRows: 0,
-      errors: ['CSV must include a header row.'],
-      warnings: [],
-      rows: [],
-    }
-  }
-
-  const rows = parsed.rows.map((values, index): NetworkCsvImportPreviewRow => {
-    const draft = csvRowToDraft(values, data, workspaceId, importType, `preview-${index}`)
-    const validation = validateCsvDraft(draft, data, workspaceId, importType)
-    const errors = Object.values(validation.errors)
-    const warnings = Object.values(validation.warnings)
-    return {
-      rowNumber: index + 2,
-      status: errors.length ? 'error' : warnings.length ? 'warning' : 'ready',
-      objectType: networkCsvImportLabels[importType],
-      name: csvPreviewName(draft, importType),
-      errors,
-      warnings,
-      values,
-    }
-  })
-
-  const errors = rows.flatMap((row) => row.errors.map((error) => `Row ${row.rowNumber}: ${error}`))
-  const warnings = rows.flatMap((row) => row.warnings.map((warning) => `Row ${row.rowNumber}: ${warning}`))
-  const errorRows = rows.filter((row) => row.status === 'error').length
-  const warningRows = rows.filter((row) => row.status === 'warning').length
-
-  return {
-    importType,
-    totalRows: rows.length,
-    importableRows: rows.length - errorRows,
-    skippedRows: errorRows,
-    errorRows,
-    warningRows,
-    errors,
-    warnings,
-    rows,
-  }
+  return planNetworkCsvImport(data, workspaceId, importType, csv).preview
 }
 
 export function applyNetworkCsvImport(
@@ -75,83 +35,13 @@ export function applyNetworkCsvImport(
   importType: NetworkCsvImportType,
   csv: string,
 ): NetworkCsvImportResult {
-  const preview = buildNetworkCsvImportPreview(data, workspaceId, importType, csv)
-  const parsed = parseCsv(csv)
-  const now = new Date().toISOString()
-  const next: LocalFirstData = {
-    ...data,
-    networkObjects: [...data.networkObjects],
-    ipAddressRecords: [...data.ipAddressRecords],
-  }
-  let importedCount = 0
-  const existingIds = new Set([...next.networkObjects.map((item) => item.id), ...next.ipAddressRecords.map((item) => item.id)])
-
-  parsed.rows.forEach((values, index) => {
-    const row = preview.rows[index]
-    if (!row || row.status === 'error') return
-    const draft = csvRowToDraft(values, next, workspaceId, importType, `${importType}-${index + 1}`)
-    if (importType === 'ip_records') {
-      const validation = validateIpAddressRecordDraft(draft as Partial<IpAddressRecord>, next, workspaceId)
-      if (Object.keys(validation.errors).length) return
-      next.ipAddressRecords.push({
-        id: uniqueImportId(existingIds, `ip-${workspaceId}-${(validation.value.ipAddress ?? 'record').replaceAll('.', '-')}`),
-        workspaceId,
-        ipAddress: validation.value.ipAddress ?? '',
-        status: validation.value.status ?? 'unknown',
-        subnetId: validation.value.subnetId ?? '',
-        linkedAssetId: validation.value.linkedAssetId ?? '',
-        linkedNetworkObjectId: validation.value.linkedNetworkObjectId ?? '',
-        linkedServiceIds: validation.value.linkedServiceIds ?? [],
-        notes: validation.value.notes ?? '',
-        reviewStatus: 'unknown',
-        tagIds: [],
-        createdAt: now,
-        updatedAt: now,
-      })
-    } else {
-      const validation = validateNetworkObjectDraft(draft as Partial<NetworkObject>, next, workspaceId)
-      if (Object.keys(validation.errors).length) return
-      const value = validation.value
-      next.networkObjects.push({
-        id: uniqueImportId(existingIds, `net-${workspaceId}-${importType}-${slugify(value.name ?? 'record')}`),
-        workspaceId,
-        name: value.name ?? '',
-        networkType: value.networkType ?? 'other',
-        siteId: value.siteId ?? '',
-        locationId: value.locationId ?? '',
-        description: value.description ?? '',
-        status: value.status ?? 'unknown',
-        vlanId: value.vlanId,
-        cidr: value.cidr ?? '',
-        gateway: value.gateway ?? '',
-        dhcpEnabled: value.dhcpEnabled ?? false,
-        dnsName: value.dnsName ?? '',
-        ipAddress: value.ipAddress ?? '',
-        macAddress: value.macAddress ?? '',
-        portLabel: value.portLabel ?? '',
-        parentNetworkObjectId: value.parentNetworkObjectId ?? '',
-        linkedAssetIds: value.linkedAssetIds ?? [],
-        linkedServiceIds: value.linkedServiceIds ?? [],
-        linkedLocationIds: value.linkedLocationIds ?? [],
-        linkedVendorIds: value.linkedVendorIds ?? [],
-        linkedContractIds: value.linkedContractIds ?? [],
-        linkedKnownIssueIds: value.linkedKnownIssueIds ?? [],
-        notes: value.notes ?? '',
-        reviewStatus: 'unknown',
-        tagIds: [],
-        createdAt: now,
-        updatedAt: now,
-      })
-    }
-    importedCount += 1
-  })
-
+  const { preview, next } = planNetworkCsvImport(data, workspaceId, importType, csv)
   return {
-    data: next,
+    data: { ...data, networkObjects: next.networkObjects, ipAddressRecords: next.ipAddressRecords },
     preview,
     report: {
       importType,
-      importedCount,
+      importedCount: preview.importableRows,
       skippedCount: preview.skippedRows,
       errorCount: preview.errorRows,
       warningCount: preview.warningRows,
@@ -159,258 +49,238 @@ export function applyNetworkCsvImport(
   }
 }
 
-function parseCsv(csv: string) {
-  const rows = csvRows(csv).filter((row) => row.some((cell) => cell.trim()))
-  const headers = (rows[0] ?? []).map(normalizeHeader)
+/** Preview and import share this walk, so each row is checked against the workspace and the rows before it. */
+function planNetworkCsvImport(data: NetworkData, workspaceId: string, importType: NetworkCsvImportType, csv: string) {
+  let next = data
+  let parsed: ReturnType<typeof parseCsvRows>
+  try {
+    parsed = parseCsvRows(csv)
+  } catch (error) {
+    return { next, preview: summarize(importType, [], [`Could not read the CSV: ${error instanceof Error ? error.message : 'unknown format'}`]) }
+  }
+  if (!parsed.headers.length) return { next, preview: summarize(importType, [], ['CSV must include a header row.']) }
+
+  const now = new Date().toISOString()
+  const isIp = importType === 'ip_records'
+  const label = isIp ? 'IP record' : networkTypeLabel(objectTypes[importType])
+  const takenIds = new Set([...data.networkObjects, ...data.ipAddressRecords].map((item) => item.id))
+  const imported: { rowNumber: number; draft: Draft }[] = []
+  const validate = (draft: Draft, source: NetworkData) => isIp
+    ? validateIpAddressRecordDraft(draft as Partial<IpAddressRecord>, source, workspaceId)
+    : validateNetworkObjectDraft(draft as Partial<NetworkObject>, source, workspaceId)
+
+  const rows = parsed.rows.map((values, index): NetworkCsvImportPreviewRow => {
+    const rowNumber = parsed.rowNumbers[index]
+    const warnings = overflowWarnings(parsed.overflow[index])
+    const cells = cellReader(values)
+    const draft = isIp ? ipDraft(cells, next, workspaceId, warnings) : objectDraft(cells, next, workspaceId, importType, warnings)
+    const validation = validate(draft, next)
+    const value = validation.value as Draft
+    const errors = Object.values(validation.errors)
+    if (rowContainsSecret(values) && !errors.some((error) => /remove password/i.test(error))) errors.push('Remove password, secret, token or API key terms before importing.')
+
+    const otherType = isIp ? undefined : describedType(cells('networktype'), objectTypes[importType])
+    const known = [...(isIp ? data.ipAddressRecords : data.networkObjects)].find((item) => item.workspaceId === workspaceId && !item.archivedAt && identity(item) === identity(value))
+    const earlier = imported.find((item) => identity(item.draft) === identity(value))
+    const status = errors.length ? 'error' : otherType || known || earlier ? 'skipped' : 'ready'
+    if (status === 'skipped') {
+      const reason = otherType
+        ? `This row describes a ${otherType}, not a ${label}.`
+        : known ? 'This record is already in this workspace.' : `This row repeats row ${earlier?.rowNumber} of this file.`
+      return { rowNumber, status, objectType: label, name: previewName(draft), errors, warnings: [reason], values }
+    }
+
+    const fromWorkspace = Object.values(validate(draft, data).warnings)
+    const conflict = conflictKey(value) && imported.find((item) => conflictKey(item.draft) === conflictKey(value))
+    if (conflict) warnings.unshift(`${conflictLabels[importType]} repeats row ${conflict.rowNumber} of this file.`)
+    warnings.push(...fromWorkspace, ...Object.values(validation.warnings).filter((warning) => !fromWorkspace.includes(warning) && !/already documented/.test(warning)))
+
+    if (status === 'ready') {
+      const base = isIp ? `ip-${workspaceId}-${value.ipAddress}` : `net-${workspaceId}-${importType}-${value.name}`
+      const record = { ...value, id: uniqueImportId(takenIds, slugify(base)), reviewStatus: 'unknown', tagIds: [], createdAt: now, updatedAt: now }
+      next = isIp
+        ? { ...next, ipAddressRecords: [...next.ipAddressRecords, record as unknown as IpAddressRecord] }
+        : { ...next, networkObjects: syncPortLinks([...next.networkObjects, record as unknown as NetworkObject], record as unknown as NetworkObject) }
+      imported.push({ rowNumber, draft: value })
+    }
+    return { rowNumber, status: status === 'ready' && warnings.length ? 'warning' : status, objectType: label, name: previewName(draft), errors, warnings, values }
+  })
+
+  return { next, preview: summarize(importType, rows, []) }
+}
+
+function summarize(importType: NetworkCsvImportType, rows: NetworkCsvImportPreviewRow[], errors: string[]): NetworkCsvImportPreview {
+  const count = (status: NetworkCsvImportPreviewRow['status']) => rows.filter((row) => row.status === status).length
   return {
-    headers,
-    rows: rows.slice(1).map((row) => Object.fromEntries(headers.map((header, index) => [header, row[index]?.trim() ?? '']))),
+    importType,
+    totalRows: rows.length,
+    importableRows: count('ready') + count('warning'),
+    skippedRows: count('error') + count('skipped'),
+    errorRows: count('error'),
+    warningRows: count('warning'),
+    errors: [...errors, ...rows.flatMap((row) => row.errors.map((error) => `Row ${row.rowNumber}: ${error}`))],
+    warnings: rows.flatMap((row) => row.warnings.map((warning) => `Row ${row.rowNumber}: ${warning}`)),
+    rows,
   }
 }
 
-function csvRows(csv: string) {
-  const rows: string[][] = []
-  let row: string[] = []
-  let cell = ''
-  let quoted = false
-  for (let index = 0; index < csv.length; index += 1) {
-    const char = csv[index]
-    const next = csv[index + 1]
-    if (char === '"' && quoted && next === '"') {
-      cell += '"'
-      index += 1
-    } else if (char === '"') {
-      quoted = !quoted
-    } else if (char === ',' && !quoted) {
-      row.push(cell)
-      cell = ''
-    } else if ((char === '\n' || char === '\r') && !quoted) {
-      if (char === '\r' && next === '\n') index += 1
-      row.push(cell)
-      rows.push(row)
-      row = []
-      cell = ''
-    } else {
-      cell += char
-    }
-  }
-  row.push(cell)
-  rows.push(row)
-  return rows
+/** Reads by column name whatever its spelling: vlanId, vlan_id and "VLAN ID" are one column. */
+function cellReader(row: Record<string, string>): Cells {
+  const cells = Object.fromEntries(Object.entries(row).map(([key, value]) => [key.replaceAll('_', ''), value]))
+  return (...keys) => keys.map((key) => cells[key]?.trim()).find(Boolean) ?? ''
 }
 
-function normalizeHeader(value: string) {
-  return value.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '')
-}
-
-function csvRowToDraft(
-  row: Record<string, string>,
-  data: NetworkData,
-  workspaceId: string,
-  importType: NetworkCsvImportType,
-  fallback: string,
-): Partial<NetworkObject> | Partial<IpAddressRecord> {
-  const name = firstValue(row, ['name', 'title', 'label'])
-  const status = networkStatus(firstValue(row, ['status']))
-  const siteId = findByName(data.sites, workspaceId, firstValue(row, ['site', 'site_name']))
-  const locationId = findByName(data.locations, workspaceId, firstValue(row, ['location', 'location_name', 'room']))
-  const linkedAssetIds = idsForNames(data.assets, workspaceId, firstValue(row, ['asset', 'assets', 'linked_asset', 'linked_assets']))
-  const linkedLocationIds = locationId ? [locationId] : idsForNames(data.locations, workspaceId, firstValue(row, ['locations', 'linked_locations']))
-  const notes = firstValue(row, ['notes', 'note'])
-  const description = firstValue(row, ['description', 'purpose'])
-  const vlanId = numberOrUndefined(firstValue(row, ['vlan', 'vlan_id', 'vlanid']))
-
-  if (importType === 'ip_records') {
-    return {
-      workspaceId,
-      ipAddress: firstValue(row, ['ip_address', 'ipaddress', 'ip', 'address']),
-      status: ipStatus(firstValue(row, ['status'])),
-      subnetId: findSubnet(data, workspaceId, firstValue(row, ['subnet', 'cidr', 'subnet_cidr'])),
-      linkedAssetId: linkedAssetIds[0] ?? '',
-      linkedNetworkObjectId: findByName(data.networkObjects, workspaceId, firstValue(row, ['network_object', 'device', 'switch', 'ap', 'firewall'])),
-      linkedServiceIds: idsForNames(data.services, workspaceId, firstValue(row, ['service', 'services'])),
-      notes,
-    }
-  }
-
-  const base: Partial<NetworkObject> = {
+function ipDraft(cells: Cells, data: NetworkData, workspaceId: string, warnings: string[]): Draft {
+  return {
     workspaceId,
-    name,
-    status,
-    siteId,
-    locationId,
-    description,
-    notes,
-    vlanId,
-    linkedAssetIds,
-    linkedServiceIds: idsForNames(data.services, workspaceId, firstValue(row, ['service', 'services'])),
-    linkedLocationIds,
-    linkedVendorIds: idsForNames(data.vendors, workspaceId, firstValue(row, ['vendor', 'vendors'])),
-    linkedContractIds: idsForNames(data.contracts, workspaceId, firstValue(row, ['contract', 'contracts'])),
+    ipAddress: cells('ipaddress', 'ip', 'address'),
+    status: ipStatus(cells('status'), warnings),
+    subnetId: importReference(data.networkObjects.filter((item) => item.networkType === 'subnet'), workspaceId, 'Subnet', cells('subnet', 'cidr', 'subnetcidr'), warnings),
+    linkedAssetId: importReference(data.assets, workspaceId, 'Asset', cells('asset', 'linkedasset', 'assets', 'linkedassets'), warnings),
+    linkedNetworkObjectId: importReference(data.networkObjects, workspaceId, 'Network object', cells('networkobject', 'device', 'switch', 'ap', 'firewall'), warnings),
+    linkedServiceIds: importReferences(data.services, workspaceId, 'Service', cells('service', 'services', 'linkedservices'), warnings),
+    notes: cells('notes', 'note'),
+  }
+}
+
+function objectDraft(cells: Cells, data: NetworkData, workspaceId: string, importType: Exclude<NetworkCsvImportType, 'ip_records'>, warnings: string[]): Draft {
+  const networkType = objectTypes[importType]
+  const location = cells('location', 'locationname', 'room')
+  const severalLocations = splitImportList(location).length > 1
+  const place = importPlace(data, workspaceId, {
+    site: cells('site', 'sitename'),
+    siteId: cells('siteid'),
+    location: severalLocations ? '' : location,
+    locationId: cells('locationid'),
+  }, warnings)
+  const linkedLocations = cells('linkedlocations', 'locations') || (severalLocations ? location : '')
+  const portLabel = importType === 'patch_ports' ? cells('port', 'patchport', 'portlabel', 'label') : importType === 'switch_ports' ? cells('port', 'portlabel', 'interface', 'interfacename') : cells('portlabel')
+  const name = importType === 'ssids' ? cells('ssid', 'name', 'title', 'label') : cells('name', 'title', 'label')
+  const isPortImport = importType === 'switch_ports' || importType === 'patch_ports'
+
+  const draft: Draft = {
+    workspaceId,
+    networkType,
+    name: isPortImport ? name || portLabel : name,
+    status: networkStatus(cells('status'), warnings),
+    ...place,
+    description: cells('description', 'purpose'),
+    notes: cells('notes', 'note'),
+    vlanId: vlanNumber(cells('vlan', 'vlanid'), data, workspaceId, networkType, warnings),
+    cidr: importType === 'subnets' ? cells('cidr', 'subnet', 'range') : cells('cidr'),
+    gateway: cells('gateway', 'defaultgateway'),
+    dhcpEnabled: /^(true|yes|y|1|enabled)$/i.test(cells('dhcp', 'dhcpenabled')),
+    dnsName: cells('dns', 'dnsname', 'hostname'),
+    ipAddress: cells('ipaddress', 'ip'),
+    macAddress: cells('mac', 'macaddress'),
+    portLabel: isPortImport ? portLabel || name : portLabel,
+    linkedAssetIds: importReferences(data.assets, workspaceId, 'Asset', cells('asset', 'assets', 'linkedasset', 'linkedassets'), warnings),
+    linkedServiceIds: importReferences(data.services, workspaceId, 'Service', cells('service', 'services', 'linkedservices'), warnings),
+    linkedLocationIds: linkedLocations ? importReferences(data.locations, workspaceId, 'Location', linkedLocations, warnings) : place.locationId ? [place.locationId] : [],
+    linkedVendorIds: importReferences(data.vendors, workspaceId, 'Vendor', cells('vendor', 'vendors'), warnings),
+    linkedContractIds: importReferences(data.contracts, workspaceId, 'Contract', cells('contract', 'contracts'), warnings),
     linkedKnownIssueIds: [],
   }
+  if (!isPortImport) return { ...draft, parentNetworkObjectId: importReference(data.networkObjects, workspaceId, 'Parent', cells('parent'), warnings) }
 
-  if (importType === 'vlans') return { ...base, networkType: 'vlan' }
-  if (importType === 'subnets') {
-    return {
-      ...base,
-      networkType: 'subnet',
-      cidr: firstValue(row, ['cidr', 'subnet', 'range']),
-      gateway: firstValue(row, ['gateway', 'default_gateway']),
-      dhcpEnabled: truthy(firstValue(row, ['dhcp', 'dhcp_enabled'])),
-    }
-  }
-  if (importType === 'switch_ports') {
-    return {
-      ...base,
-      networkType: 'switch_port',
-      name: name || firstValue(row, ['port', 'port_label', 'interface', 'interface_name']) || fallback,
-      portLabel: firstValue(row, ['port', 'port_label', 'interface', 'interface_name']) || name,
-      parentNetworkObjectId: findNetworkObjectByType(data, workspaceId, 'switch', firstValue(row, ['switch', 'parent', 'device'])),
-    }
-  }
-  if (importType === 'patch_ports') {
-    return {
-      ...base,
-      networkType: 'patch_port',
-      name: name || firstValue(row, ['port', 'patch_port', 'port_label', 'label']) || fallback,
-      portLabel: firstValue(row, ['port', 'patch_port', 'port_label', 'label']) || name,
-      parentNetworkObjectId: findNetworkObjectByType(data, workspaceId, 'patch_panel', firstValue(row, ['patch_panel', 'panel', 'parent'])),
-    }
-  }
-  if (importType === 'access_points') {
-    return {
-      ...base,
-      networkType: 'access_point',
-      ipAddress: firstValue(row, ['ip_address', 'ipaddress', 'ip']),
-      macAddress: firstValue(row, ['mac', 'mac_address']),
-      dnsName: firstValue(row, ['dns', 'dns_name', 'hostname']),
-    }
-  }
+  const isSwitchPort = importType === 'switch_ports'
+  const devices = data.networkObjects.filter((item) => item.networkType === (isSwitchPort ? 'switch' : 'patch_panel'))
   return {
-    ...base,
-    networkType: 'ssid',
-    name: firstValue(row, ['ssid', 'name']) || name,
+    ...draft,
+    parentNetworkObjectId: importReference(devices, workspaceId, isSwitchPort ? 'Switch' : 'Patch panel', isSwitchPort ? cells('switch', 'parent', 'device') : cells('patchpanel', 'panel', 'parent'), warnings),
+    connectedNetworkObjectId: isSwitchPort
+      ? cable(data, workspaceId, cells('patchpanel', 'panel'), cells('connectedto', 'patchport', 'connectedport'), warnings)
+      : cable(data, workspaceId, cells('switch'), cells('connectedto', 'switchport', 'connectedport'), warnings),
   }
 }
 
-function validateCsvDraft(
-  draft: Partial<NetworkObject> | Partial<IpAddressRecord>,
-  data: NetworkData,
-  workspaceId: string,
-  importType: NetworkCsvImportType,
-) {
-  return importType === 'ip_records'
-    ? validateIpAddressRecordDraft(draft as Partial<IpAddressRecord>, data, workspaceId)
-    : validateNetworkObjectDraft(draft as Partial<NetworkObject>, data, workspaceId)
-}
-
-function csvPreviewName(draft: Partial<NetworkObject> | Partial<IpAddressRecord>, importType: NetworkCsvImportType) {
-  if (importType === 'ip_records') return (draft as Partial<IpAddressRecord>).ipAddress ?? ''
-  const object = draft as Partial<NetworkObject>
-  return object.name || object.portLabel || object.cidr || ''
-}
-
-function firstValue(row: Record<string, string>, keys: string[]) {
-  for (const key of keys) {
-    const normalized = normalizeHeader(key)
-    if (row[normalized]?.trim()) return row[normalized].trim()
+/** Finds the far end of a cable by port name, or by port label plus the device it sits in. */
+function cable(data: NetworkData, workspaceId: string, device: string, port: string, warnings: string[]) {
+  if (!normalize(port)) return ''
+  const wanted = normalize(device)
+  const objects = data.networkObjects.filter((item) => item.workspaceId === workspaceId && !item.archivedAt)
+  const ports = objects.filter((item) => item.networkType === 'switch_port' || item.networkType === 'patch_port')
+  const near = wanted ? ports.filter((item) => objects.some((parent) => parent.id === item.parentNetworkObjectId && [parent.id, parent.name].some((text) => text.toLowerCase() === wanted))) : ports
+  if (wanted && !near.length) {
+    // Port 24 of another device is a different port, so the cable stays out.
+    warnings.push(`"${device}" has no documented ports in this workspace; the row is imported without its cable.`)
+    return ''
   }
-  return ''
+  return importReference(near.map((item) => ({ ...item, title: portName(objects, item) })), workspaceId, 'Port', port, warnings)
 }
 
-function networkStatus(value: string): NetworkObject['status'] {
-  const normalized = value.trim().toLowerCase()
-  return normalized === 'active' || normalized === 'planned' || normalized === 'deprecated' || normalized === 'unknown' ? normalized : 'unknown'
+function vlanNumber(value: string, data: NetworkData, workspaceId: string, networkType: NetworkObjectType, warnings: string[]) {
+  if (!value || /^(not documented|n\/?a|none|-)$/i.test(value)) return undefined
+  const vlans = data.networkObjects.filter((item) => item.workspaceId === workspaceId && !item.archivedAt && item.networkType === 'vlan')
+  const digits = /^(?:vlan[\s_-]*)?(\d+)$/i.exec(value)?.[1]
+  if (digits) {
+    if (networkType !== 'vlan' && !vlans.some((item) => item.vlanId === Number(digits))) warnings.push(`VLAN ${digits} is not documented in this workspace.`)
+    return Number(digits)
+  }
+  const vlanId = vlans.find((item) => item.name.toLowerCase() === value.toLowerCase())?.vlanId
+  if (!vlanId) warnings.push(`VLAN "${value}" is not a VLAN ID or a documented VLAN; the row is imported without it.`)
+  return vlanId
 }
 
-function ipStatus(value: string): IpAddressRecord['status'] {
-  const normalized = value.trim().toLowerCase()
-  return normalized === 'used' || normalized === 'reserved' || normalized === 'available' || normalized === 'unknown' || normalized === 'conflict' ? normalized : 'unknown'
+function describedType(value: string, expected: NetworkObjectType) {
+  const type = value.toLowerCase().replace(/[^a-z0-9]+/g, '_')
+  return type && type !== expected ? value.toLowerCase().replaceAll('_', ' ') : ''
 }
 
-function numberOrUndefined(value: string) {
-  if (!value.trim()) return undefined
-  const numberValue = Number(value)
-  return Number.isFinite(numberValue) ? numberValue : undefined
+function networkStatus(value: string, warnings: string[]) {
+  return knownStatus<NetworkObject['status']>(value, ['active', 'planned', 'deprecated', 'unknown'], {}, warnings)
 }
 
-function truthy(value: string) {
-  return /^(true|yes|y|1|enabled)$/i.test(value.trim())
+function ipStatus(value: string, warnings: string[]) {
+  return knownStatus<IpAddressRecord['status']>(value, ['used', 'reserved', 'available', 'unknown', 'conflict'], { 'in use': 'used', active: 'used', assigned: 'used', free: 'available' }, warnings)
 }
 
-function findByName<T extends { id: string; workspaceId: string; archivedAt?: string; name?: string; displayName?: string; title?: string; assetTag?: string; username?: string; email?: string }>(
-  items: T[],
-  workspaceId: string,
-  value: string,
-) {
-  if (!value.trim()) return ''
-  const tokens = splitMultiValue(value)
-  const match = items.find((item) =>
-    item.workspaceId === workspaceId
-    && !item.archivedAt
-    && tokens.some((token) =>
-      sameText(item.id, token)
-      || sameText(item.name, token)
-      || sameText(item.displayName, token)
-      || sameText(item.title, token)
-      || sameText(item.assetTag, token)
-      || sameText(item.username, token)
-      || sameText(item.email, token),
-    ),
-  )
-  return match?.id ?? ''
+function knownStatus<T extends string>(value: string, allowed: (T | 'unknown')[], synonyms: Record<string, T>, warnings: string[]): T | 'unknown' {
+  const wanted = value.trim().toLowerCase()
+  const match = allowed.find((item) => item === wanted) ?? synonyms[wanted]
+  if (!match && wanted) warnings.push(`Status "${value}" is not known; the row is imported as unknown.`)
+  return match ?? 'unknown'
 }
 
-function idsForNames<T extends { id: string; workspaceId: string; archivedAt?: string; name?: string; displayName?: string; title?: string; assetTag?: string; username?: string; email?: string }>(
-  items: T[],
-  workspaceId: string,
-  value: string,
-) {
-  return splitMultiValue(value)
-    .map((token) => findByName(items, workspaceId, token))
-    .filter(Boolean)
+const conflictLabels: Record<NetworkCsvImportType, string> = {
+  vlans: 'This VLAN ID',
+  subnets: 'This range',
+  ip_records: 'This IP address',
+  switch_ports: 'This port label',
+  patch_ports: 'This port label',
+  access_points: 'This MAC address',
+  ssids: 'This SSID',
 }
 
-function splitMultiValue(value: string) {
-  return value.split(/[;|]/).map((item) => item.trim()).filter(Boolean)
+/** What two records of one kind cannot share without contradicting each other. */
+function conflictKey(item: Draft): string {
+  if (!item.networkType) return ipKey(item.ipAddress ?? '')
+  if (item.networkType === 'vlan') return item.vlanId ? String(item.vlanId) : ''
+  if (item.networkType === 'subnet') return rangeKey(item.cidr)
+  if (item.networkType === 'access_point') return text(item.macAddress)
+  if (item.networkType === 'ssid') return `${text(item.name)}|${item.siteId ?? ''}`
+  return item.portLabel ? `${item.parentNetworkObjectId ?? ''}|${text(item.portLabel)}` : ''
 }
 
-function findSubnet(data: NetworkData, workspaceId: string, value: string) {
-  if (!value.trim()) return ''
-  const normalized = value.trim()
-  const match = data.networkObjects.find((item) =>
-    item.workspaceId === workspaceId
-    && !item.archivedAt
-    && item.networkType === 'subnet'
-    && (sameText(item.id, normalized) || sameText(item.name, normalized) || sameText(item.cidr, normalized)),
-  )
-  return match?.id ?? ''
+/** Everything that tells a record apart; equal keys mean the file repeats a record that already exists. */
+function identity(item: Draft) {
+  if (!item.networkType) return [ipKey(item.ipAddress ?? ''), item.status, item.subnetId, item.linkedAssetId, item.linkedNetworkObjectId].map(text).join('|')
+  return [item.networkType, item.name, item.vlanId, rangeKey(item.cidr), ipKey(item.ipAddress ?? ''), item.macAddress, item.portLabel, item.parentNetworkObjectId, item.siteId].map(text).join('|')
 }
 
-function findNetworkObjectByType(data: NetworkData, workspaceId: string, type: NetworkObjectType, value: string) {
-  if (!value.trim()) return ''
-  const match = data.networkObjects.find((item) =>
-    item.workspaceId === workspaceId
-    && !item.archivedAt
-    && item.networkType === type
-    && (sameText(item.id, value) || sameText(item.name, value) || sameText(item.portLabel, value)),
-  )
-  return match?.id ?? ''
+function rangeKey(cidr = '') {
+  const range = parseCidr(cidr)
+  return range ? `${range.family}:${range.start}/${range.prefix}` : text(cidr)
+}
+
+function text(value: unknown) {
+  return String(value ?? '').trim().toLowerCase()
+}
+
+function previewName(draft: Draft) {
+  return draft.networkType ? draft.name || draft.portLabel || draft.cidr || '' : draft.ipAddress ?? ''
 }
 
 function slugify(value: string) {
   return value.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'record'
-}
-
-function uniqueImportId(existingIds: Set<string>, base: string) {
-  const slug = slugify(base)
-  let id = slug
-  let index = 2
-  while (existingIds.has(id)) {
-    id = `${slug}-${index}`
-    index += 1
-  }
-  existingIds.add(id)
-  return id
 }

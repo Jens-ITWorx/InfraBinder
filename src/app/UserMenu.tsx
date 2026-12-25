@@ -1,7 +1,9 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
-import { LogOut, ShieldCheck, UserRound } from 'lucide-react'
+import { LogOut, RefreshCcw, ShieldCheck, UserRound } from 'lucide-react'
 import { useAuth } from '../auth/useAuth'
+import { useSignOutCheck } from '../auth/useSignOutCheck'
+import { HomelabSignOutDialog } from '../components/dialogs/HomelabSignOutDialog'
 
 function initialsOf(value: string): string {
   const source = value.trim()
@@ -15,7 +17,8 @@ function initialsOf(value: string): string {
 }
 
 export function UserMenu({ onOpenProfile }: { onOpenProfile: () => void }) {
-  const { session, identity, profile, signOut } = useAuth()
+  const { session, identity, profile, signOut, reconnect } = useAuth()
+  const { pending, requestSignOut, cancelSignOut } = useSignOutCheck()
   const [open, setOpen] = useState(false)
   const [logoutError, setLogoutError] = useState('')
   const [signingOut, setSigningOut] = useState(false)
@@ -91,7 +94,20 @@ export function UserMenu({ onOpenProfile }: { onOpenProfile: () => void }) {
     }
   }
 
+  const leave = async () => {
+    setLogoutError('')
+    setSigningOut(true)
+    try {
+      await signOut()
+    } catch {
+      setLogoutError('Sign-out could not be confirmed. Check your connection and try again.')
+    } finally {
+      setSigningOut(false)
+    }
+  }
+
   const isDemo = session.status === 'demo'
+  const isOffline = session.status === 'authenticated' && Boolean(session.offline)
   const label = isDemo ? 'Demo' : profile?.name || identity?.email || 'Account'
   const avatarUrl = profile?.avatarUrl
 
@@ -103,7 +119,7 @@ export function UserMenu({ onOpenProfile }: { onOpenProfile: () => void }) {
         type="button"
         onClick={() => open ? setOpen(false) : openMenu('first')}
         onKeyDown={onTriggerKeyDown}
-        className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full border border-[#dedce8] bg-[#24252e] text-[12px] font-semibold text-white"
+        className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full border border-slate-300 bg-slate-100 text-[12px] font-medium text-slate-800"
         aria-label="Account menu"
         aria-haspopup="menu"
         aria-expanded={open}
@@ -119,14 +135,14 @@ export function UserMenu({ onOpenProfile }: { onOpenProfile: () => void }) {
           role="menu"
           aria-labelledby={triggerId}
           onKeyDown={onMenuKeyDown}
-          className="absolute right-0 z-50 mt-2 w-64 overflow-hidden rounded-lg border border-[#dedce8] bg-white shadow-[0_18px_48px_rgb(24_24_36/0.16)]"
+          className="absolute right-0 z-50 mt-2 w-64 overflow-hidden rounded-lg border border-slate-200 bg-white"
         >
-          <div className="border-b border-[#dedce8] px-4 py-3">
-            <p className="truncate text-sm font-semibold text-[#1a1b22]">{label}</p>
-            <p className="truncate text-[12px] text-[#777587]">{isDemo ? 'Demo access — demo workspaces only' : identity?.email}</p>
+          <div className="border-b border-slate-200 px-4 py-3">
+            <p className="truncate text-sm font-semibold text-slate-950">{label}</p>
+            <p className="truncate text-[12px] text-slate-500">{isDemo ? 'Demo access — demo workspaces only' : identity?.email}</p>
             {!isDemo && (
-              <div className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-[#f4f2fd] px-2 py-0.5 text-xs text-[#464555]">
-                <ShieldCheck size={12} className={identity?.canAccessHomelab ? 'text-[#059669]' : 'text-[#777587]'} />
+              <div className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-slate-50 px-2 py-0.5 text-xs text-slate-700">
+                <ShieldCheck size={12} className={identity?.canAccessHomelab ? 'text-emerald-800' : 'text-slate-500'} />
                 {identity?.canAccessHomelab ? 'Homelab access' : 'Demo workspaces only'}
               </div>
             )}
@@ -137,9 +153,26 @@ export function UserMenu({ onOpenProfile }: { onOpenProfile: () => void }) {
               role="menuitem"
               tabIndex={-1}
               onClick={() => { setOpen(false); onOpenProfile() }}
-              className="flex w-full items-center gap-2 px-4 py-2.5 text-left text-sm text-[#1a1b22] hover:bg-[#f4f2fd]"
+              className="flex w-full items-center gap-2 px-4 py-2.5 text-left text-sm text-slate-950 hover:bg-slate-50"
             >
-              <UserRound size={16} className="text-[#464555]" /> Profile settings
+              <UserRound size={16} className="text-slate-700" /> Profile settings
+            </button>
+          )}
+          {isOffline && (
+            <button
+              type="button"
+              role="menuitem"
+              tabIndex={-1}
+              onClick={() => {
+                setLogoutError('')
+                void reconnect().then((connected) => {
+                  if (connected) setOpen(false)
+                  else setLogoutError('The gateway does not accept this session yet. Try again later, or sign out and sign in again.')
+                })
+              }}
+              className="flex w-full items-center gap-2 px-4 py-2.5 text-left text-sm text-slate-950 hover:bg-slate-50"
+            >
+              <RefreshCcw size={16} className="text-slate-700" /> Connect to the gateway
             </button>
           )}
           {logoutError && <p role="alert" className="px-4 pt-2 text-sm text-[var(--ib-text)]">{logoutError}</p>}
@@ -148,22 +181,15 @@ export function UserMenu({ onOpenProfile }: { onOpenProfile: () => void }) {
             role="menuitem"
             tabIndex={-1}
             disabled={signingOut}
-            onClick={async () => {
-              setLogoutError('')
-              setSigningOut(true)
-              try {
-                await signOut()
-              } catch {
-                setLogoutError('Sign-out could not be confirmed. Check your connection and try again.')
-              } finally {
-                setSigningOut(false)
-              }
-            }}
-            className="flex w-full items-center gap-2 px-4 py-2.5 text-left text-sm text-[#e11d48] hover:bg-[#fff1f2]"
+            onClick={() => void requestSignOut(() => void leave())}
+            className="flex w-full items-center gap-2 px-4 py-2.5 text-left text-sm text-rose-600 hover:bg-slate-50"
           >
             <LogOut size={16} /> {isDemo ? 'Exit demo' : 'Sign out'}
           </button>
         </div>
+      )}
+      {pending && (
+        <HomelabSignOutDialog edits={pending.edits} onCancel={() => { cancelSignOut(); setOpen(false); triggerRef.current?.focus() }} onConfirm={() => { cancelSignOut(); pending.leave() }} />
       )}
     </div>
   )

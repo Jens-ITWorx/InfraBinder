@@ -9,7 +9,8 @@ import {
   type DocumentRegenerationPreview,
 } from '../../lib/documents'
 import { downloadTextFile, safeFilename } from '../../lib/browserFiles'
-import { printableDocumentHtml } from './documentPrint'
+import { printSavedDocument } from './documentPrint'
+import { useTransientText } from '../../lib/transientText'
 
 export function useDocumentationCenterWorkflow({
   workspace,
@@ -18,9 +19,9 @@ export function useDocumentationCenterWorkflow({
 }: {
   workspace: Workspace
   data: LocalFirstData
-  onRegenerateDocument: (document: Document) => void
+  onRegenerateDocument: (document: Document) => string | undefined
 }) {
-  const [status, setStatus] = useState('')
+  const [status, flashStatus] = useTransientText()
   const [regenerationPreview, setRegenerationPreview] = useState<DocumentRegenerationPreview | null>(null)
   const [documentStatusFilter, setDocumentStatusFilter] = useState('all')
   const lifecycle = documentLifecycleSummary(data, workspace.id)
@@ -31,10 +32,6 @@ export function useDocumentationCenterWorkflow({
   })
   const packExports = packExportsForWorkspace(data, workspace.id)
 
-  const flashStatus = (message: string, timeout = 1800) => {
-    setStatus(message)
-    window.setTimeout(() => setStatus(''), timeout)
-  }
   const copyMarkdown = (content: string, successMessage: string) => {
     if (!navigator.clipboard?.writeText) {
       flashStatus('Clipboard unavailable; use Download .md', 2200)
@@ -61,26 +58,24 @@ export function useDocumentationCenterWorkflow({
       setRegenerationPreview(buildDocumentRegenerationPreview(data, document.id))
       flashStatus('Regeneration preview ready')
     } catch (error) {
-      flashStatus(error instanceof Error ? error.message : 'Could not build regeneration preview', 2200)
+      flashStatus(error instanceof Error ? error.message : 'Could not build regeneration preview', 5000)
     }
   }
   const saveRegeneratedVersion = () => {
     if (!regenerationPreview) return
-    onRegenerateDocument(regenerationPreview.document)
+    const problem = onRegenerateDocument(regenerationPreview.document)
     setRegenerationPreview(null)
-    flashStatus('Regenerated document saved as a new version')
+    flashStatus(problem ?? 'Regenerated document saved as a new version', problem ? 5000 : undefined)
   }
   const printDocument = (document: Document) => {
-    const printable = window.open('', '_blank', 'noopener,noreferrer')
-    if (!printable) {
-      flashStatus('Print view blocked by browser', 2200)
-      return
+    let printed = false
+    try {
+      printed = printSavedDocument(document, workspace.name)
+    } catch {
+      printed = false
     }
-    printable.document.write(printableDocumentHtml(document, workspace.name))
-    printable.document.close()
-    printable.focus()
-    printable.print()
-    flashStatus('Printable document view opened')
+    if (printed) flashStatus('Document sent to the print dialog')
+    else flashStatus('This browser cannot print from here; use Download .md', 2200)
   }
 
   return {

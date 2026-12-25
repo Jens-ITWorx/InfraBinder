@@ -5,7 +5,7 @@ FROM ${NODE_IMAGE} AS build
 WORKDIR /app
 
 COPY package*.json ./
-RUN npm ci && npm install --no-save lightningcss-linux-x64-musl@1.32.0
+RUN npm ci
 
 COPY . .
 RUN npm run build
@@ -22,6 +22,8 @@ FROM ${NODE_IMAGE}
 ARG APP_VERSION=2.16.0
 ARG APP_COMMIT=unknown
 
+# Alpine keeps only the latest patch release of a package, so pinning versions here would break
+# rebuilds. A cached layer gets no security updates: rebuild regularly with --no-cache.
 RUN apk add --no-cache nginx supervisor \
     && rm -rf /usr/local/lib/node_modules/npm /opt/yarn-v* \
     && rm -f /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/yarn /usr/local/bin/yarnpkg
@@ -39,6 +41,7 @@ COPY --chown=10001:10001 --from=server-dependencies /app/server/node_modules ./s
 COPY --chown=10001:10001 server/src/ ./server/src/
 COPY --chown=10001:10001 src/types/ ./src/types/
 COPY docker/supervisord.conf /etc/supervisord.conf
+COPY docker/start.sh docker/exit-on-fatal.sh /usr/local/lib/infrabinder/
 
 ENV NODE_ENV=production \
     PORT=4000 \
@@ -59,4 +62,4 @@ HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
 
 USER 10001:10001
 
-CMD ["/usr/bin/supervisord", "-c", "/etc/supervisord.conf"]
+CMD ["/bin/sh", "/usr/local/lib/infrabinder/start.sh", "/usr/bin/supervisord", "-c", "/etc/supervisord.conf"]

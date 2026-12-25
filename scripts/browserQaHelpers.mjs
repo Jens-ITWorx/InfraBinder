@@ -132,11 +132,37 @@ export async function expectAnyVisibleText(page, texts, options) {
   await Promise.any(texts.map((text) => expectVisibleText(page, text, options)))
 }
 
+/**
+ * Returns the download that a click starts. Chromium in a Linux container now and then drops a download without
+ * asking for the file, also on a plain page, so that one gets a second click. A click for which the app itself
+ * opened no download link fails.
+ */
+export async function awaitDownload(page, click, { timeout = 15_000 } = {}) {
+  const attempt = async () => {
+    const [download] = await Promise.all([page.waitForEvent('download', { timeout }), click()])
+    return download
+  }
+  const linksOpened = () => page.evaluate(() => {
+    if (window.__qaDownloadLinks === undefined) {
+      window.__qaDownloadLinks = 0
+      window.addEventListener('click', (event) => {
+        if (event.target instanceof Element && event.target.closest('a[download]')) window.__qaDownloadLinks += 1
+      }, true)
+    }
+    return window.__qaDownloadLinks
+  })
+  const before = await linksOpened()
+  try {
+    return await attempt()
+  } catch (error) {
+    if (error.name !== 'TimeoutError' || await linksOpened() === before) throw error
+    console.warn('The browser dropped a download that the app opened; clicking once more.')
+    return attempt()
+  }
+}
+
 export async function downloadFromButton(page, name, downloadDir, { timeout = 15_000, uniqueFileName = false } = {}) {
-  const [download] = await Promise.all([
-    page.waitForEvent('download', { timeout }),
-    clickButton(page, name),
-  ])
+  const download = await awaitDownload(page, () => clickButton(page, name), { timeout })
   const filename = download.suggestedFilename()
   const path = join(downloadDir, uniqueFileName ? `${Date.now()}-${filename}` : filename)
   await download.saveAs(path)

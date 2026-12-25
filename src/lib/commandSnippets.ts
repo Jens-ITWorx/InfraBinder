@@ -1,8 +1,8 @@
 import type { CommandSnippet, CommandSnippetPlatform, CommandSnippetRiskLevel } from '../types'
 import type { LocalFirstData } from '../types/dataContracts'
 import { filterWorkspaceRelationIds, type FormValidationResult } from './forms'
-
-const secretLikePattern = /\b(password|secret|token|api\s*key|apikey|private\s*key|license\s*key)\b/i
+import { linkedNames } from './markdownFormat'
+import { containsSecretValue } from './secretPatterns'
 
 export const commandSnippetPlatforms: CommandSnippetPlatform[] = ['windows', 'powershell', 'linux', 'docker', 'network', 'dns', 'ad', 'other']
 export const commandSnippetRiskLevels: CommandSnippetRiskLevel[] = ['low', 'medium', 'high']
@@ -66,9 +66,9 @@ export function filterCommandSnippetsForWorkspace(data: Pick<LocalFirstData, 'co
 
 export function buildCommandSnippetMarkdown(data: LocalFirstData, snippet: CommandSnippet, generatedAt = new Date().toISOString()) {
   const workspace = data.workspaces.find((item) => item.id === snippet.workspaceId)
-  const procedures = names(snippet.relatedProcedureIds, data.procedures, 'title')
-  const services = names(snippet.relatedServiceIds, data.services, 'name')
-  const tagNames = names(snippet.tagIds ?? [], data.tags, 'name')
+  const procedures = linkedNames(snippet.relatedProcedureIds, data.procedures, 'None')
+  const services = linkedNames(snippet.relatedServiceIds, data.services, 'None')
+  const tagNames = linkedNames(snippet.tagIds, data.tags, 'None')
   return [
     `# Command Snippet: ${snippet.title}`,
     '',
@@ -79,9 +79,9 @@ export function buildCommandSnippetMarkdown(data: LocalFirstData, snippet: Comma
     '- Execution policy: Copy only. InfraBinder does not run commands, connect to hosts or open remote sessions.',
     `- Platform: ${snippet.platform}`,
     `- Risk level: ${snippet.riskLevel}`,
-    `- Tags: ${tagNames || 'None'}`,
-    `- Related procedures: ${procedures || 'None'}`,
-    `- Related services: ${services || 'None'}`,
+    `- Tags: ${tagNames}`,
+    `- Related procedures: ${procedures}`,
+    `- Related services: ${services}`,
     '',
     '## Description',
     snippet.description || 'No description documented.',
@@ -99,9 +99,9 @@ export function commandSnippetList(data: LocalFirstData, snippets: CommandSnippe
     `## ${snippet.title}`,
     `- Platform: ${snippet.platform}`,
     `- Risk level: ${snippet.riskLevel}`,
-    `- Tags: ${names(snippet.tagIds ?? [], data.tags, 'name') || 'None'}`,
-    `- Related procedures: ${names(snippet.relatedProcedureIds, data.procedures, 'title') || 'None'}`,
-    `- Related services: ${names(snippet.relatedServiceIds, data.services, 'name') || 'None'}`,
+    `- Tags: ${linkedNames(snippet.tagIds, data.tags, 'None')}`,
+    `- Related procedures: ${linkedNames(snippet.relatedProcedureIds, data.procedures, 'None')}`,
+    `- Related services: ${linkedNames(snippet.relatedServiceIds, data.services, 'None')}`,
     `- Copy only: no remote execution is performed by InfraBinder.`,
     `- Description: ${snippet.description || 'Not documented'}`,
     '',
@@ -112,13 +112,9 @@ export function commandSnippetList(data: LocalFirstData, snippets: CommandSnippe
 }
 
 function addSecretError(errors: Record<string, string>, field: string, value: unknown) {
-  if (secretLikePattern.test(String(value ?? ''))) {
+  if (containsSecretValue(value)) {
     errors[field] = 'Do not store passwords, secrets, tokens, API keys, private keys or license keys in command snippets.'
   }
-}
-
-function names<T extends { id: string }>(ids: string[] = [], items: T[], labelKey: keyof T) {
-  return ids.map((id) => String(items.find((item) => item.id === id)?.[labelKey] ?? id)).join(', ')
 }
 
 function highRiskWarning(snippet: CommandSnippet) {

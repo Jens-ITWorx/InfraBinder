@@ -1,7 +1,6 @@
-import { AlertTriangle, BriefcaseBusiness, Clipboard, FileText, Plus } from 'lucide-react'
+import { Plus } from 'lucide-react'
 import type { ScopedWorkspaceData } from '../../types/appContracts'
-import { ActionButton, StatCard } from '../../components/panels/FeatureCard'
-import { CircularMetric } from '../../components/panels/CircularMetric'
+import { ActionButton } from '../../components/panels/FeatureCard'
 
 export type VendorRenewalTab = 'vendors' | 'licenses' | 'contracts' | 'renewals'
 
@@ -26,29 +25,43 @@ export function VendorCreateActions({
 export function VendorRenewalStats({
   scoped,
   renewalAttention,
+  renewalUrgent,
 }: {
   scoped: ScopedWorkspaceData
+  /** Expired, due within 90 days or without a date: the planning window. */
   renewalAttention: number
+  /** Expired or due within 30 days: the number the attention model and navigation show. */
+  renewalUrgent: number
 }) {
   const totalCommercialRecords = scoped.licenses.length + scoped.contracts.length
   const renewalReadiness = totalCommercialRecords ? ((totalCommercialRecords - Math.min(renewalAttention, totalCommercialRecords)) / totalCommercialRecords) * 100 : 100
+  // Record counts live on the tabs below; this strip only carries the renewal signal.
   return (
-    <div className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-3 2xl:grid-cols-5">
-      <div className="ib-card flex items-center justify-center p-3"><CircularMetric value={renewalReadiness} label="Renewal ready" detail={`${renewalAttention} require attention`} tone={renewalAttention ? 'amber' : 'emerald'} size="sm" /></div>
-      <StatCard label="Vendors" value={scoped.vendors.length} icon={BriefcaseBusiness} />
-      <StatCard label="Licenses" value={scoped.licenses.length} icon={FileText} />
-      <StatCard label="Contracts" value={scoped.contracts.length} icon={Clipboard} />
-      <StatCard label="Renewal attention" value={renewalAttention} icon={AlertTriangle} tone={renewalAttention ? 'amber' : 'green'} />
-    </div>
+    <dl className="ib-signal-strip mb-5" data-testid="vendor-renewal-signal">
+      <div title="Share of licenses and contracts outside the 90-day renewal window">
+        <dt>Renewal ready</dt>
+        <dd>{totalCommercialRecords ? `${Math.round(renewalReadiness)}%` : '—'}</dd>
+      </div>
+      <div data-tone={renewalUrgent ? 'warning' : undefined} title="Expired or due within 30 days; the same count as the navigation and the overview">
+        <dt>Urgent · 30 days</dt>
+        <dd>{renewalUrgent}</dd>
+      </div>
+      <div title="Expired, due within 90 days or without a renewal date">
+        <dt>90-day window</dt>
+        <dd>{renewalAttention}</dd>
+      </div>
+    </dl>
   )
 }
 
 export function VendorRenewalTabs({
   tab,
   onTabChange,
+  counts,
 }: {
   tab: VendorRenewalTab
   onTabChange: (tab: VendorRenewalTab) => void
+  counts?: Partial<Record<VendorRenewalTab, number>>
 }) {
   return (
     <div className="ib-segmented-tabs -mx-1 mb-5 snap-x sm:mx-0">
@@ -58,8 +71,9 @@ export function VendorRenewalTabs({
         ['contracts', 'Contracts'],
         ['renewals', 'Renewals'],
       ].map(([id, label]) => (
-        <button key={id} className={`shrink-0 snap-start whitespace-nowrap rounded-md px-3 py-2 text-[12px] font-semibold ${tab === id ? 'bg-[#4f46e5] text-white' : 'text-[#696878] hover:bg-[#f4f2fd]'}`} onClick={() => onTabChange(id as VendorRenewalTab)}>
+        <button key={id} type="button" className="ib-tab shrink-0 snap-start whitespace-nowrap px-3 py-2 text-[13px]" aria-pressed={tab === id} onClick={() => onTabChange(id as VendorRenewalTab)} aria-label={label}>
           {label}
+          {counts?.[id as VendorRenewalTab] !== undefined ? <span aria-hidden="true" className="ml-2 font-mono text-[11px] font-normal opacity-70">{counts[id as VendorRenewalTab]}</span> : null}
         </button>
       ))}
     </div>

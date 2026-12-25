@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react'
 import { FileText, Inbox, ShieldCheck, TriangleAlert } from 'lucide-react'
-import type { Workspace } from '../../types'
+import type { Document, Workspace } from '../../types'
 import type { LocalFirstData } from '../../types/dataContracts'
 import type { AssistantTask } from '../../lib/assistant'
+import { assistantTones, type AssistantTone } from '../../lib/assistantTypes'
 import { Badge } from '../../components/panels/StatusBadge'
 import { FormField } from '../../components/forms/FormControls'
 
@@ -11,8 +12,8 @@ const assistantTaskOptions: Array<[AssistantTask, string]> = [
   ['capture_to_known_issue', 'Draft known issue from capture'],
   ['missing_field_suggestions', 'Suggest missing-field cleanup'],
   ['procedure_improvement', 'Suggest procedure improvements'],
-  ['import_note_classification', 'Classify import notes'],
-  ['document_tone_rewrite', 'Outline document tone rewrite'],
+  ['import_note_classification', 'Classify open notes'],
+  ['document_tone_rewrite', 'Rewrite a saved document'],
 ]
 
 export function AssistantSettingsPanel({
@@ -20,10 +21,15 @@ export function AssistantSettingsPanel({
   task,
   captures,
   selectedCaptureId,
+  tone,
+  documents,
+  selectedDocumentId,
   redactionCount,
   excluded,
   onTaskChange,
   onCaptureChange,
+  onToneChange,
+  onDocumentChange,
   onOpenCaptureInbox,
   onOpenMissingInfo,
   onOpenDocumentGenerator,
@@ -32,10 +38,16 @@ export function AssistantSettingsPanel({
   task: AssistantTask
   captures: LocalFirstData['captureNotes']
   selectedCaptureId?: string
+  /** Set only for tasks whose text depends on the reader. */
+  tone?: AssistantTone
+  documents: Document[]
+  selectedDocumentId?: string
   redactionCount: number
   excluded: string[]
   onTaskChange: (task: AssistantTask) => void
   onCaptureChange: (captureId: string) => void
+  onToneChange: (tone: AssistantTone) => void
+  onDocumentChange: (documentId: string) => void
   onOpenCaptureInbox: () => void
   onOpenMissingInfo: () => void
   onOpenDocumentGenerator: () => void
@@ -44,7 +56,7 @@ export function AssistantSettingsPanel({
     <aside className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
       <div className="mb-4 rounded-lg border border-indigo-200 bg-indigo-50 p-3 text-sm leading-6 text-indigo-950">
         <div className="flex items-center gap-2 font-semibold"><ShieldCheck size={16} /> Local-only guardrails</div>
-        <div className="mt-1">Provider: none. Context is generated inside this browser and must be reviewed by a human before any save action.</div>
+        <div className="mt-1">Provider: none. No AI model is used: fixed rules build the draft inside this browser. Review it before you use it.</div>
       </div>
 
       <FormField label="Assistant task">
@@ -57,6 +69,22 @@ export function AssistantSettingsPanel({
         <FormField label="Capture note">
           <select data-testid="assistant-capture-select" className="input" value={selectedCaptureId ?? ''} onChange={(event) => onCaptureChange(event.target.value)}>
             {captures.map((note) => <option key={note.id} value={note.id}>{note.title || note.rawText.slice(0, 60)}</option>)}
+          </select>
+        </FormField>
+      )}
+
+      {!!documents.length && (
+        <FormField label="Saved document">
+          <select data-testid="assistant-document-select" className="input" value={selectedDocumentId ?? ''} onChange={(event) => onDocumentChange(event.target.value)}>
+            {documents.map((document) => <option key={document.id} value={document.id}>{document.title}</option>)}
+          </select>
+        </FormField>
+      )}
+
+      {tone && (
+        <FormField label="Written for">
+          <select data-testid="assistant-tone-select" className="input" value={tone} onChange={(event) => onToneChange(event.target.value as AssistantTone)}>
+            {assistantTones.map((item) => <option key={item}>{item}</option>)}
           </select>
         </FormField>
       )}

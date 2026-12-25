@@ -1,6 +1,10 @@
-import type { AuditEvent, KnownIssue, NetworkObject, Procedure, Service, Template, TemplateContent, TemplateType, Workspace } from '../types'
+import type { Asset, KnownIssue, NetworkObject, Procedure, Service, Template, TemplateContent, TemplateType, Workspace } from '../types'
 import type { LocalFirstData } from '../types/dataContracts'
 import { initialTemplates } from '../data/mockData'
+import { customTemplateContent, reviewPolicyTypes } from './customTemplateContent'
+import { appendAuditEvent, setReviewInterval, type ReviewableEntity } from './lifecycle'
+import { newRecordId } from './recordIds'
+import { containsSecretValue } from './secretPatterns'
 
 export const templateTabs: { type: TemplateType; label: string }[] = [
   { type: 'workspace_starter', label: 'Workspace Starters' },
@@ -21,17 +25,19 @@ export type TemplateValidationResult = {
 export type TemplateApplyResult = {
   data: LocalFirstData
   created: {
+    assets: Asset[]
     services: Service[]
     procedures: Procedure[]
     knownIssues: KnownIssue[]
     networkObjects: NetworkObject[]
   }
+  /** How many records received a review interval from a review policy. */
+  reviewIntervalsSet: number
   warnings: string[]
 }
 
 export type DocumentationPackTemplateSettings = NonNullable<TemplateContent['documentationPack']>
 
-const secretLike = /\b(password|secret|token|api\s*key|apikey|private\s*key|bearer)\b/i
 const customerLike = /\b(ACME|Nova|CarePlus|workspaceId|LP-MAG-02)\b/i
 
 export function validateTemplateDraft(draft: Partial<Template>): TemplateValidationResult {
@@ -43,24 +49,36 @@ export function validateTemplateDraft(draft: Partial<Template>): TemplateValidat
   if (!draft.category?.trim()) errors.push('Template category is required.')
   if (draft.noCustomerData !== true) errors.push('Templates must be marked as no-customer-data.')
 
-  const text = JSON.stringify({
-    name: draft.name,
-    description: draft.description,
-    category: draft.category,
-    tags: draft.tags,
-    content: draft.content,
-  })
-  if (secretLike.test(text) || customerLike.test(text)) {
+  if (draft.templateType && !contentFor(draft.templateType, draft.content)) errors.push('This template has no content for its type.')
+
+  const texts = [draft.name, draft.description, draft.category, draft.tags, draft.content]
+  if (containsSecretValue(textValues(texts).join('\n')) || customerLike.test(JSON.stringify(texts))) {
     warnings.push('Remove secret-like or customer-specific wording from template text.')
   }
 
   return { errors, warnings }
 }
 
+function contentFor(templateType: TemplateType, content: TemplateContent = {}) {
+  return {
+    workspace_starter: content.starter,
+    service: content.service,
+    procedure: content.procedure,
+    asset_type: content.assetType,
+    known_issue: content.knownIssue,
+    markdown_document: content.markdownDocument,
+    documentation_pack: content.documentationPack,
+    review_policy: content.reviewPolicy,
+  }[templateType]
+}
+
+const textValues = (value: unknown): string[] =>
+  typeof value === 'string' ? [value] : value && typeof value === 'object' ? Object.values(value).flatMap(textValues) : []
+
 export function duplicateTemplate(template: Template, now = new Date().toISOString()): Template {
   return {
     ...template,
-    id: `${template.id}-copy-${compactTimestamp(now)}`,
+    id: newRecordId('tpl', 'copy'),
     name: `${template.name} copy`,
     isBuiltIn: false,
     archivedAt: undefined,
@@ -91,18 +109,30 @@ export function previewTemplateApplication(template: Template) {
       `${template.content.starter.services.length} services`,
       `${template.content.starter.procedures.length} procedures`,
       `${template.content.starter.networkObjects.length} network objects`,
-      'review defaults',
-      'documentation pack settings',
     ]
   }
   if (template.templateType === 'service' && template.content.service) return [`Service: ${template.content.service.name}`]
   if (template.templateType === 'procedure' && template.content.procedure) return [`Procedure: ${template.content.procedure.title}`]
   if (template.templateType === 'known_issue' && template.content.knownIssue) return [`Known issue: ${template.content.knownIssue.title}`]
-  if (template.templateType === 'markdown_document' && template.content.markdownDocument) return [`Markdown document template with ${template.content.markdownDocument.supportedScopes.join(', ')} scope`]
-  if (template.templateType === 'documentation_pack') return ['Documentation pack include settings']
-  if (template.templateType === 'review_policy') return ['Review policy defaults']
-  if (template.templateType === 'asset_type' && template.content.assetType) return [`Asset type baseline: ${template.content.assetType.assetType}`]
+  if (template.templateType === 'markdown_document') return ['A document in the Document Generator']
+  if (template.templateType === 'documentation_pack') return ['A documentation pack in the Pack Builder']
+  if (template.templateType === 'review_policy' && template.content.reviewPolicy) return [`Review intervals in days: ${Object.entries(template.content.reviewPolicy).map(([type, days]) => `${type} ${days}`).join(', ')}`]
+  if (template.templateType === 'asset_type' && template.content.assetType) return [`Asset: New ${template.content.assetType.assetType}`]
   return ['No workspace objects will be created.']
+}
+
+/** Tells the user what applying a template really did. */
+export function describeTemplateResult({ created, reviewIntervalsSet, warnings }: Pick<TemplateApplyResult, 'created' | 'reviewIntervalsSet' | 'warnings'>, workspaceName: string) {
+  const names = [
+    ...created.assets.map((item) => `asset "${item.name}"`),
+    ...created.services.map((item) => `service "${item.name}"`),
+    ...created.procedures.map((item) => `procedure "${item.title}"`),
+    ...created.knownIssues.map((item) => `known issue "${item.title}"`),
+    ...created.networkObjects.map((item) => `network object "${item.name}"`),
+  ]
+  if (names.length) return [`Created in ${workspaceName}: ${names.join(', ')}`, ...warnings].join('. ')
+  if (reviewIntervalsSet) return `Review interval set on ${reviewIntervalsSet} records in ${workspaceName}`
+  return ['Nothing was created.', ...warnings].join(' ')
 }
 
 export function applyTemplateToWorkspace(data: LocalFirstData, templateId: string, workspaceId: string, now = new Date().toISOString()): TemplateApplyResult {
@@ -115,16 +145,22 @@ export function applyTemplateToWorkspace(data: LocalFirstData, templateId: strin
   const warnings: string[] = []
   const next: LocalFirstData = {
     ...data,
+    assets: [...data.assets],
     services: [...data.services],
     procedures: [...data.procedures],
     knownIssues: [...data.knownIssues],
     networkObjects: [...data.networkObjects],
-    auditEvents: [...data.auditEvents],
   }
 
-  applyContent(next, template.content, workspaceId, now, created, warnings, template.name)
-  next.auditEvents.push(auditEvent(workspaceId, 'Template', template.id, 'create', `Template ${template.name} applied to ${workspace.name}`, now))
-  return { data: next, created, warnings }
+  applyContent(next, template.content, workspaceId, now, created, warnings)
+  const reviewIntervalsSet = template.content.reviewPolicy ? applyReviewPolicy(next, template.content.reviewPolicy, workspaceId, now) : 0
+  const changed = reviewIntervalsSet > 0 || Object.values(created).some((items) => items.length)
+  if (!changed) {
+    if (!warnings.length) warnings.push(`Template "${template.name}" does not create workspace objects.`)
+    return { data, created, reviewIntervalsSet, warnings }
+  }
+  next.auditEvents = appendAuditEvent(data.auditEvents, { workspaceId, entityType: 'Template', entityId: template.id, action: 'create', summary: `Template ${template.name} applied to ${workspace.name}` }, now)
+  return { data: next, created, reviewIntervalsSet, warnings }
 }
 
 export function createWorkspaceFromStarterTemplate(data: LocalFirstData, templateId: string, workspaceName: string, now = new Date().toISOString()): TemplateApplyResult & { workspace: Workspace } {
@@ -134,7 +170,7 @@ export function createWorkspaceFromStarterTemplate(data: LocalFirstData, templat
   if (!name) throw new Error('Workspace name is required')
 
   const workspace: Workspace = {
-    id: uniqueId('ws', name, now),
+    id: newRecordId('ws', 'template'),
     name,
     type: 'customer',
     description: template.content.starter.starterDescription,
@@ -153,13 +189,12 @@ export function createWorkspaceFromStarterTemplate(data: LocalFirstData, templat
     procedures: [...data.procedures],
     knownIssues: [...data.knownIssues],
     networkObjects: [...data.networkObjects],
-    auditEvents: [...data.auditEvents],
   }
   const created = emptyCreated()
   const warnings: string[] = []
-  applyContent(next, template.content, workspace.id, now, created, warnings, template.name)
-  next.auditEvents.push(auditEvent(workspace.id, 'Workspace', workspace.id, 'create', `Workspace ${workspace.name} created from template ${template.name}`, now))
-  return { data: next, created, warnings, workspace }
+  applyContent(next, template.content, workspace.id, now, created, warnings)
+  next.auditEvents = appendAuditEvent(data.auditEvents, { workspaceId: workspace.id, entityType: 'Workspace', entityId: workspace.id, action: 'create', summary: `Workspace ${workspace.name} created from template ${template.name}` }, now)
+  return { data: next, created, reviewIntervalsSet: 0, warnings, workspace }
 }
 
 export function buildCustomTemplate(input: {
@@ -171,9 +206,9 @@ export function buildCustomTemplate(input: {
   body: string
 }, now = new Date().toISOString()): Template {
   const name = input.name.trim()
-  const content = customContent(input.templateType, name, input.category.trim(), input.body)
+  const content = customTemplateContent(input.templateType, name, input.category.trim(), input.body)
   return {
-    id: uniqueId('tpl-custom', name || input.templateType, now),
+    id: newRecordId('tpl', 'custom'),
     templateType: input.templateType,
     name,
     description: input.description.trim(),
@@ -211,8 +246,7 @@ export function importTemplatesJson(data: LocalFirstData, payload: unknown, now 
     const template = item as Partial<Template>
     const id = template.id ?? `template-${index}`
     const validation = validateTemplateDraft(template)
-    const serialized = JSON.stringify(template)
-    if (validation.errors.length || validation.warnings.length || customerLike.test(serialized) || secretLike.test(serialized)) {
+    if (validation.errors.length || validation.warnings.length || customerLike.test(JSON.stringify(template))) {
       rejected.push(id)
       return
     }
@@ -242,33 +276,91 @@ export function importTemplatesJson(data: LocalFirstData, payload: unknown, now 
     ...data,
     templates: [...imported, ...data.templates],
     auditEvents: imported.length
-      ? [...data.auditEvents, auditEvent(data.workspaces[0]?.id ?? 'global', 'Template', 'template-import', 'import', `${imported.length} templates imported`, now)]
+      ? appendAuditEvent(data.auditEvents, { workspaceId: data.workspaces[0]?.id ?? 'global', entityType: 'Template', entityId: 'template-import', action: 'import', summary: `${imported.length} templates imported` }, now)
       : data.auditEvents,
   }
   return { data: next, imported, rejected, warnings }
 }
 
-function applyContent(next: LocalFirstData, content: TemplateContent, workspaceId: string, now: string, created: TemplateApplyResult['created'], warnings: string[], sourceName: string) {
+function applyContent(next: LocalFirstData, content: TemplateContent, workspaceId: string, now: string, created: TemplateApplyResult['created'], warnings: string[]) {
+  if (content.assetType) addAsset(next, content.assetType, workspaceId, now, created)
   if (content.service) addService(next, content.service, workspaceId, now, created, warnings)
   if (content.procedure) addProcedure(next, content.procedure, workspaceId, now, created, warnings)
   if (content.knownIssue) addKnownIssue(next, content.knownIssue, workspaceId, now, created, warnings)
   if (content.starter) {
-    content.starter.services.forEach((service) => addService(next, service, workspaceId, now, created, warnings))
-    content.starter.procedures.forEach((procedure) => addProcedure(next, procedure, workspaceId, now, created, warnings))
-    content.starter.networkObjects.forEach((networkObject) => addNetworkObject(next, networkObject, workspaceId, now, created))
-  }
-  if (!created.services.length && !created.procedures.length && !created.knownIssues.length && !created.networkObjects.length && !content.documentationPack && !content.reviewPolicy && !content.assetType) {
-    warnings.push(`Template "${sourceName}" does not create workspace objects.`)
+    const { services, procedures, networkObjects, reviewDefaults } = content.starter
+    services.forEach((service) => addService(next, service, workspaceId, now, created, warnings, reviewDefaults.service))
+    procedures.forEach((procedure) => addProcedure(next, procedure, workspaceId, now, created, warnings, reviewDefaults.procedure))
+    networkObjects.forEach((networkObject) => addNetworkObject(next, networkObject, workspaceId, now, created, reviewDefaults.network))
   }
 }
 
-function addService(next: LocalFirstData, template: NonNullable<TemplateContent['service']>, workspaceId: string, now: string, created: TemplateApplyResult['created'], warnings: string[]) {
+function applyReviewPolicy(next: LocalFirstData, policy: NonNullable<TemplateContent['reviewPolicy']>, workspaceId: string, now: string) {
+  let changed = 0
+  const withInterval = <T extends ReviewableEntity>(items: T[], days: number) => items.map((item) => {
+    if ((item.workspaceId ?? item.id) !== workspaceId || item.archivedAt) return item
+    changed += 1
+    // Planning a review does not change the documentation, so an earlier review stays valid.
+    return { ...setReviewInterval(item, days, now), updatedAt: item.updatedAt }
+  })
+  for (const type of reviewPolicyTypes) {
+    const days = policy[type]
+    if (!days) continue
+    if (type === 'workspace') next.workspaces = withInterval(next.workspaces, days)
+    if (type === 'asset') next.assets = withInterval(next.assets, days)
+    if (type === 'service') next.services = withInterval(next.services, days)
+    if (type === 'procedure') next.procedures = withInterval(next.procedures, days)
+    if (type === 'network') next.networkObjects = withInterval(next.networkObjects, days)
+  }
+  return changed
+}
+
+function addAsset(next: LocalFirstData, template: NonNullable<TemplateContent['assetType']>, workspaceId: string, now: string, created: TemplateApplyResult['created']) {
+  const taken = new Set(next.assets.filter((item) => item.workspaceId === workspaceId && !item.archivedAt).map((item) => item.name))
+  const base = `New ${template.assetType}`
+  let name = base
+  for (let number = 2; taken.has(name); number += 1) name = `${base} ${number}`
+  // Field names in built-in templates are written like serialNumber.
+  const readable = (value: string) => /\s/.test(value) ? value : value.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase()
+  const asset: Asset = {
+    id: newRecordId('ast', workspaceId),
+    workspaceId,
+    siteId: '',
+    locationId: '',
+    name,
+    assetType: template.assetType,
+    brand: '',
+    model: '',
+    serialNumber: '',
+    assetTag: '',
+    status: 'stock',
+    ipAddress: '',
+    macAddress: '',
+    serviceIds: [],
+    procedureIds: [],
+    knownIssueIds: [],
+    notes: [
+      template.defaultFields.length ? `To document: ${template.defaultFields.map(readable).join(', ')}.` : '',
+      template.suggestedRelations.length ? `To link: ${template.suggestedRelations.map(readable).join(', ')}.` : '',
+    ].filter(Boolean).join('\n'),
+    qualityScore: 0,
+    missingFields: [],
+    reviewStatus: 'needs_review',
+    reviewIntervalDays: 90,
+    createdAt: now,
+    updatedAt: now,
+  }
+  next.assets.unshift(asset)
+  created.assets.push(asset)
+}
+
+function addService(next: LocalFirstData, template: NonNullable<TemplateContent['service']>, workspaceId: string, now: string, created: TemplateApplyResult['created'], warnings: string[], reviewIntervalDays = 60) {
   if (next.services.some((service) => service.workspaceId === workspaceId && !service.archivedAt && service.name.toLowerCase() === template.name.toLowerCase())) {
     warnings.push(`Service "${template.name}" already exists in this workspace.`)
     return
   }
   const service: Service = {
-    id: uniqueId('srv', template.name, now),
+    id: newRecordId('srv', workspaceId),
     workspaceId,
     name: template.name,
     purpose: template.purpose,
@@ -283,7 +375,7 @@ function addService(next: LocalFirstData, template: NonNullable<TemplateContent[
     qualityScore: 0,
     missingFields: [],
     reviewStatus: 'needs_review',
-    reviewIntervalDays: 60,
+    reviewIntervalDays,
     createdAt: now,
     updatedAt: now,
   }
@@ -291,13 +383,13 @@ function addService(next: LocalFirstData, template: NonNullable<TemplateContent[
   created.services.push(service)
 }
 
-function addProcedure(next: LocalFirstData, template: NonNullable<TemplateContent['procedure']>, workspaceId: string, now: string, created: TemplateApplyResult['created'], warnings: string[]) {
+function addProcedure(next: LocalFirstData, template: NonNullable<TemplateContent['procedure']>, workspaceId: string, now: string, created: TemplateApplyResult['created'], warnings: string[], reviewIntervalDays = 90) {
   if (next.procedures.some((procedure) => procedure.workspaceId === workspaceId && !procedure.archivedAt && procedure.title.toLowerCase() === template.title.toLowerCase())) {
     warnings.push(`Procedure "${template.title}" already exists in this workspace.`)
     return
   }
   const procedure: Procedure = {
-    id: uniqueId('proc', template.title, now),
+    id: newRecordId('proc', workspaceId),
     workspaceId,
     title: template.title,
     category: template.category,
@@ -312,7 +404,7 @@ function addProcedure(next: LocalFirstData, template: NonNullable<TemplateConten
     qualityScore: 0,
     missingFields: [],
     reviewStatus: 'needs_review',
-    reviewIntervalDays: 90,
+    reviewIntervalDays,
     createdAt: now,
     updatedAt: now,
   }
@@ -326,7 +418,7 @@ function addKnownIssue(next: LocalFirstData, template: NonNullable<TemplateConte
     return
   }
   const issue: KnownIssue = {
-    id: uniqueId('ki', template.title, now),
+    id: newRecordId('ki', workspaceId),
     workspaceId,
     title: template.title,
     linkedObjectIds: [],
@@ -346,9 +438,9 @@ function addKnownIssue(next: LocalFirstData, template: NonNullable<TemplateConte
   created.knownIssues.push(issue)
 }
 
-function addNetworkObject(next: LocalFirstData, template: NonNullable<TemplateContent['starter']>['networkObjects'][number], workspaceId: string, now: string, created: TemplateApplyResult['created']) {
+function addNetworkObject(next: LocalFirstData, template: NonNullable<TemplateContent['starter']>['networkObjects'][number], workspaceId: string, now: string, created: TemplateApplyResult['created'], reviewIntervalDays = 60) {
   const item: NetworkObject = {
-    id: uniqueId('net', template.name, now),
+    id: newRecordId('net', workspaceId),
     workspaceId,
     name: template.name,
     networkType: template.networkType,
@@ -364,7 +456,7 @@ function addNetworkObject(next: LocalFirstData, template: NonNullable<TemplateCo
     linkedKnownIssueIds: [],
     notes: template.notes ?? '',
     reviewStatus: 'needs_review',
-    reviewIntervalDays: 60,
+    reviewIntervalDays,
     createdAt: now,
     updatedAt: now,
   }
@@ -373,63 +465,5 @@ function addNetworkObject(next: LocalFirstData, template: NonNullable<TemplateCo
 }
 
 function emptyCreated(): TemplateApplyResult['created'] {
-  return { services: [], procedures: [], knownIssues: [], networkObjects: [] }
-}
-
-function auditEvent(workspaceId: string, entityType: string, entityId: string, action: AuditEvent['action'], summary: string, now: string): AuditEvent {
-  return {
-    id: uniqueId('audit', `${entityType}-${entityId}`, now),
-    workspaceId,
-    entityType,
-    entityId,
-    action,
-    timestamp: now,
-    actor: 'local user',
-    summary: summary.replace(secretLike, '[redacted]'),
-  }
-}
-
-function customContent(templateType: TemplateType, name: string, category: string, body: string): TemplateContent {
-  const lines = body.split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
-  if (templateType === 'service') {
-    return { service: { name, purpose: body || `Document ${name}.`, criticality: 'medium', owner: 'Service owner to assign', dependencies: [], notes: body } }
-  }
-  if (templateType === 'known_issue') {
-    return { knownIssue: { title: name, symptoms: body || 'Document symptoms after applying.', impact: 'Impact to document.', workaround: 'Workaround to document.', permanentFix: 'Permanent fix to document.', status: 'investigating' } }
-  }
-  if (templateType === 'procedure') {
-    return {
-      procedure: {
-        title: name,
-        category: category || 'Custom Procedure',
-        purpose: body || `Document ${name}.`,
-        whenToUse: 'Use when this workflow is needed.',
-        requirements: ['Scope confirmed'],
-        steps: lines.length ? lines : ['Document step one', 'Document verification'],
-        verification: 'Confirm the desired outcome and update notes.',
-        escalation: 'Escalate to the responsible owner if the procedure fails.',
-      },
-    }
-  }
-  if (templateType === 'markdown_document') {
-    return {
-      markdownDocument: {
-        body: body || '# {{workspace.name}} - {{generatedAt}}\n\nDocument the selected object here.',
-        supportedScopes: ['asset', 'service', 'procedure', 'location', 'vendor'],
-      },
-    }
-  }
-  return {}
-}
-
-function uniqueId(prefix: string, value: string, now: string) {
-  return `${prefix}-${slug(value)}-${compactTimestamp(now)}`
-}
-
-function slug(value: string) {
-  return value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '').slice(0, 48) || 'template'
-}
-
-function compactTimestamp(value: string) {
-  return value.replace(/[^0-9]/g, '').slice(0, 14) || String(Date.now())
+  return { assets: [], services: [], procedures: [], knownIssues: [], networkObjects: [] }
 }

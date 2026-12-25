@@ -59,7 +59,7 @@ describe('local assistant helpers', () => {
     const result = redactAssistantText('VPN token: abc123 and api key = sk-live-test and normal note')
 
     expect(result.text).not.toContain('sk-live-test')
-    expect(result.text).toContain('[redacted api key]')
+    expect(result.text).toBe('VPN token: [redacted] and api key = [redacted] and normal note')
     expect(result.redactions).toEqual(expect.arrayContaining(['token', 'api key']))
   })
 

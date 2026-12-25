@@ -1,5 +1,5 @@
 import { clickButton, expectVisibleText, hasHorizontalOverflow, isReachable, resolveBrowserExecutable } from './browserQaHelpers.mjs'
-import { createBrowserQaSession, openSeededInfraBinder, assertNoConsoleErrors, openMobileNavigationItem } from './browserQaScenarios.mjs'
+import { assertNoConsoleErrors, createBrowserQaSession, openMobileNavigationItem, openSeededInfraBinder, switchWorkspace } from './browserQaScenarios.mjs'
 
 const baseUrl = process.env.QA_BASE_URL ?? 'http://127.0.0.1:5174/'
 const executablePath = resolveBrowserExecutable()
@@ -35,7 +35,7 @@ try {
   const customCard = page.locator('article').filter({ hasText: customProcedure }).first()
   await customCard.getByRole('button', { name: /Use in ACME Logistics/i }).click()
   await page.getByRole('button', { name: 'Use in current workspace' }).click()
-  await expectVisibleText(page, 'Template applied to current workspace')
+  await expectVisibleText(page, `Created in ACME Logistics: procedure "${customProcedure}"`)
 
   await clickButton(page, 'Search')
   await page.getByPlaceholder('Search active workspace...').fill(customProcedure)
@@ -58,7 +58,7 @@ try {
   await clickButton(page, 'Network')
   await expectVisibleText(page, 'Primary VLAN inventory')
 
-  await page.locator('header select').selectOption('ws-nova')
+  await switchWorkspace(page, 'ws-nova')
   await clickButton(page, 'Search')
   await page.getByPlaceholder('Search active workspace...').fill(customProcedure)
   await expectVisibleText(page, 'No Nova Accountancy results')

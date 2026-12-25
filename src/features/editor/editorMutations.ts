@@ -1,4 +1,5 @@
 import type { AuditEventInput } from '../../lib/lifecycle'
+import { mergeRecord } from '../../lib/storeMerge'
 import type { EntityCollection, LocalFirstData } from '../../types/dataContracts'
 import { upsertById } from '../shared/entityHelpers'
 
@@ -8,6 +9,12 @@ export type EditorSaveMutation<T extends { id: string }> = {
   status: string
   exists: boolean
   item: T
+}
+
+/** `opened` is the record as the form started with it; what changed in the store since then stays. */
+export function withNewerChanges<T extends { id: string }>(data: LocalFirstData, collection: EntityCollection, form: T, opened?: { id: string }): T {
+  const stored = (data[collection] as unknown as T[]).find((candidate) => candidate.id === form.id)
+  return stored && opened?.id === form.id ? mergeRecord(opened as T, form, stored) : form
 }
 
 export function buildEditorSaveMutation<T extends { id: string }>({

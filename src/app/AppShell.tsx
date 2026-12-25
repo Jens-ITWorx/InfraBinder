@@ -1,12 +1,17 @@
-import { useEffect, useRef, type ReactNode } from 'react'
-import { FileText, Inbox, Menu, Search, X } from 'lucide-react'
+import { BackupNavigation } from '../features/shared/backupNavigation'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { FileText, Inbox, Menu, PanelLeftClose, PanelLeftOpen, Search, X } from 'lucide-react'
 import type { Workspace } from '../types'
 import type { ViewId } from '../types/appContracts'
 import { InfraBinderLogo } from '../components/brand/InfraBinderLogo'
-import { MobileNav, Navigation, WorkspaceScope } from './AppNavigation'
+import { MobileNav, Navigation } from './AppNavigation'
 import { PwaStatus } from './PwaStatus'
 import { UserMenu } from './UserMenu'
-import { ThemeToggle } from '../theme/ThemeToggle'
+import { StatusBar } from './StatusBar'
+import { isGlobalView } from './routes'
+import { navGroups } from './navigation'
+import { PageIdentity, domainForView } from '../components/domain/domains'
+import type { AttentionModel } from '../lib/attention'
 
 type AppShellProps = {
   activeWorkspace: Workspace
@@ -17,10 +22,14 @@ type AppShellProps = {
   mobileMenuOpen: boolean
   setMobileMenuOpen: (open: boolean) => void
   saveStatus: string
+  saveFailed: boolean
+  onRetrySave: () => void
+  offline: boolean
   sampleRestoreState: string
   onQuickAdd: () => void
   onOpenCommandPalette: () => void
   content: ReactNode
+  attention: AttentionModel | null
   children?: ReactNode
 }
 
@@ -33,12 +42,36 @@ export function AppShell({
   mobileMenuOpen,
   setMobileMenuOpen,
   saveStatus,
+  saveFailed,
+  onRetrySave,
+  offline,
   sampleRestoreState,
   onQuickAdd,
   onOpenCommandPalette,
   content,
+  attention,
   children,
 }: AppShellProps) {
+  const [backupRequest, setBackupRequest] = useState(0)
+  const openBackup = () => {
+    setBackupRequest(value => value + 1)
+    setView('settings')
+    mainRef.current?.scrollTo(0, 0)
+  }
+  useEffect(() => {
+    if (view !== 'settings') setBackupRequest(0)
+  }, [view])
+  const [railCollapsed, setRailCollapsed] = useState(() => typeof localStorage !== 'undefined' && localStorage.getItem('infrabinder-rail') === 'collapsed')
+  const toggleRail = () => {
+    const next = !railCollapsed
+    localStorage.setItem('infrabinder-rail', next ? 'collapsed' : 'expanded')
+    setRailCollapsed(next)
+  }
+  const domain = domainForView(view)
+  const identity = useMemo(() => {
+    const item = navGroups.flatMap((group) => group.items).find((entry) => entry.id === view)
+    return item ? { domain, icon: item.icon } : null
+  }, [domain, view])
   const mainRef = useRef<HTMLElement | null>(null)
   const mobileMenuButtonRef = useRef<HTMLButtonElement | null>(null)
   const mobileDialogRef = useRef<HTMLDivElement | null>(null)
@@ -95,46 +128,49 @@ export function AppShell({
 
   const brand = (
     <button
-      className="flex w-full min-w-0 items-center gap-3 rounded-md px-1 py-1 text-left text-white hover:bg-white/5"
+      className="ib-rail-brand flex w-full min-w-0 items-center gap-3 rounded-sm px-1 py-1 text-left"
       onClick={() => { setView('workspaces'); setMobileMenuOpen(false) }}
       aria-label="Open workspaces overview"
       data-testid="open-workspaces-overview"
     >
       <InfraBinderLogo />
-      <span className="min-w-0">
-        <span className="block truncate text-sm font-semibold tracking-[-0.015em] text-white">InfraBinder</span>
-        <span className="ib-metadata block truncate text-xs uppercase tracking-[0.08em] text-[#aaa9b7]">An ITWorx platform</span>
+      <span className="ib-rail-label min-w-0">
+        <span className="block truncate text-[0.95rem] font-semibold tracking-[-0.02em] text-[var(--ib-text-strong)]">InfraBinder</span>
+        <span className="ib-micro block truncate text-[var(--ib-primary-strong)]">by ITWorx</span>
       </span>
     </button>
   )
 
   return (
-    <div data-view={view} className="ib-app-frame min-h-screen overflow-x-hidden bg-[var(--ib-canvas)] text-[#1a1b22] lg:grid lg:h-screen lg:overflow-hidden">
+    <div data-view={view} data-domain={domain} data-rail={railCollapsed ? 'collapsed' : 'expanded'} className="ib-app-frame min-h-screen overflow-x-hidden text-slate-800 lg:grid lg:h-screen lg:overflow-hidden">
+      <div className="ib-ambient" aria-hidden="true" />
       <a className="ib-skip-link" href="#workspace-content" inert={mobileMenuOpen}>Skip to content</a>
-      <aside className="ib-shell-aside hidden h-screen min-h-0 flex-col px-3.5 pb-4 pt-4 lg:flex" inert={mobileMenuOpen}>
+      <aside className="ib-shell-aside hidden h-screen min-h-0 flex-col px-3 pb-3 pt-3 lg:flex" inert={mobileMenuOpen}>
         {brand}
-        {view !== 'workspaces' && <WorkspaceScope workspace={activeWorkspace} />}
-        <div className="mt-5 min-h-0 flex-1 overflow-y-auto pr-1">
-          <Navigation view={view} setView={setView} hasWorkspace={Boolean(activeWorkspace)} />
+        <div className="mt-4 min-h-0 flex-1 overflow-y-auto pr-0.5">
+          <Navigation view={view} setView={setView} hasWorkspace={Boolean(activeWorkspace)} attention={attention} showAll={railCollapsed} />
         </div>
-        <div className="border-t border-white/10 px-2 pt-4">
-          <div className="ib-owner-signature" aria-label="Built by ITWorx">
-            <span>IT</span>Worx
+        <div className="ib-rail-foot flex items-center justify-between gap-2 border-t border-[var(--ib-hairline)] px-1 pt-3">
+          <div className="ib-rail-foot-brand">
+            <span className="ib-owner-signature"><span>IT</span>Worx</span>
           </div>
+          <button type="button" className="ib-icon-button" onClick={toggleRail} aria-label={railCollapsed ? 'Expand navigation' : 'Collapse navigation'} title={railCollapsed ? 'Expand navigation' : 'Collapse navigation'}>
+            {railCollapsed ? <PanelLeftOpen size={15} /> : <PanelLeftClose size={15} />}
+          </button>
         </div>
       </aside>
 
       <div className="flex min-h-screen min-w-0 flex-col lg:min-h-0" inert={mobileMenuOpen}>
         <header className="ib-shell-topbar sticky top-0 z-40 lg:static">
-          <div className="ib-topbar-content flex min-h-16 items-center gap-2.5 px-3 sm:px-5">
+          <div className="ib-topbar-content flex h-full items-center gap-2 px-3 sm:px-5">
             <button ref={mobileMenuButtonRef} className="ib-icon-button h-10 w-10 shrink-0 lg:hidden" onClick={() => setMobileMenuOpen(true)} aria-label="Open navigation" aria-expanded={mobileMenuOpen} aria-controls="mobile-navigation-drawer">
               <Menu size={20} />
             </button>
             <div className="ib-topbar-search-group min-w-0 flex-1">
-              <button type="button" className="ib-shell-search flex h-10 w-full items-center px-3.5 text-left text-[13px] transition" onClick={onOpenCommandPalette} data-testid="open-command-palette">
+              <button type="button" className="ib-shell-search flex w-full items-center px-3 text-left text-[13px] transition" onClick={onOpenCommandPalette} data-testid="open-command-palette">
                 <Search size={15} className="mr-2 shrink-0" />
                 <span className="min-w-0 flex-1 truncate"><span className="sm:hidden">Search</span><span className="hidden sm:inline">Find records and actions…</span></span>
-                <kbd className="ml-2 hidden rounded border border-[#d7d4e2] bg-white px-1.5 py-0.5 text-[10px] text-[#777587] sm:inline">Ctrl K</kbd>
+                <kbd className="ib-reveal-kbd ml-2 hidden px-1.5 py-0.5 text-[10px] sm:inline">Ctrl K</kbd>
               </button>
             </div>
             <div className="ib-topbar-context hidden items-center sm:flex">
@@ -143,7 +179,7 @@ export function AppShell({
                 <select
                   value={activeWorkspace.id}
                   onChange={(event) => openWorkspace(event.target.value)}
-                  className="ib-shell-select w-[11.5rem] px-3 py-2 text-xs font-semibold outline-none"
+                  className="ib-shell-select w-[12rem] px-2.5 text-xs outline-none"
                 >
                   {visibleWorkspaces.map((workspace) => (
                     <option key={workspace.id} value={workspace.id}>{workspace.name}</option>
@@ -155,14 +191,13 @@ export function AppShell({
             <div className="ib-topbar-actions flex shrink-0 items-center gap-1.5">
               <span className="hidden max-w-28 truncate text-xs font-semibold text-[var(--ib-text-muted)] min-[460px]:inline sm:hidden">{activeWorkspace.name}</span>
               <div className="ib-topbar-create-cluster hidden items-center xl:flex">
-                <button className="ib-topbar-primary hidden h-10 items-center gap-2 px-3.5 text-xs font-semibold xl:flex" onClick={() => setView('doc-generator')}>
+                <button className="ib-topbar-primary hidden items-center gap-2 px-3 text-xs xl:flex" onClick={() => setView('doc-generator')}>
                   <FileText size={14} /> Generate doc
                 </button>
               </div>
-              <button className="ib-icon-button h-10 w-10" onClick={() => setView('capture-inbox')} aria-label="Open capture inbox" title="Capture inbox">
+              <button className="ib-icon-button lg:hidden" onClick={() => setView('capture-inbox')} aria-label="Open capture inbox" title="Capture inbox">
                 <Inbox size={16} />
               </button>
-              <ThemeToggle className="h-10 w-10" />
               <UserMenu onOpenProfile={() => setView('profile')} />
             </div>
           </div>
@@ -170,36 +205,32 @@ export function AppShell({
 
         <div data-testid="reset-demo-status" className="sr-only" aria-live="polite">{sampleRestoreState}</div>
         <div data-testid="sample-restore-status" className="sr-only" aria-hidden="true">{sampleRestoreState}</div>
-        {saveStatus && (
-          <div data-testid="app-status" role="status" aria-live="polite" className="ib-save-toast fixed bottom-24 left-4 right-4 z-[60] rounded-md px-4 py-3 text-sm font-medium sm:bottom-auto sm:left-auto sm:right-5 sm:top-20 sm:max-w-sm">
-            {saveStatus}
-          </div>
-        )}
 
-        <main id="workspace-content" tabIndex={-1} ref={mainRef} className="ib-app-main min-h-0 min-w-0 flex-1 py-4 pb-24 lg:overflow-y-auto lg:py-5">
+        <main id="workspace-content" tabIndex={-1} ref={mainRef} className="ib-app-main min-h-0 min-w-0 flex-1 py-4 pb-24 lg:overflow-y-auto lg:py-6">
           <div className="ib-app-content">
-            {content}
+            <BackupNavigation.Provider value={{ request: backupRequest, open: openBackup }}><PageIdentity.Provider value={identity}>{content}</PageIdentity.Provider></BackupNavigation.Provider>
           </div>
         </main>
+        <StatusBar onBackup={openBackup} attention={attention} saveStatus={saveStatus} saveFailed={saveFailed} onRetrySave={onRetrySave} offline={offline} setView={setView} workspaceName={activeWorkspace.name} showWorkspace={isGlobalView(view) || view === 'not-found'} />
       </div>
 
       {mobileMenuOpen && (
-        <div className="fixed inset-0 z-50 bg-[#171820]/55 backdrop-blur-sm lg:hidden" onClick={() => setMobileMenuOpen(false)}>
-          <div ref={mobileDialogRef} id="mobile-navigation-drawer" role="dialog" aria-modal="true" aria-label="Navigation" tabIndex={-1} className="flex h-full w-80 max-w-[88vw] flex-col bg-[#24252e] p-4 shadow-2xl" onClick={(event) => event.stopPropagation()}>
+        <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-sm lg:hidden" onClick={() => setMobileMenuOpen(false)}>
+          <div ref={mobileDialogRef} id="mobile-navigation-drawer" role="dialog" aria-modal="true" aria-label="Navigation" tabIndex={-1} className="ib-shell-aside flex h-full w-80 max-w-[88vw] flex-col p-4" onClick={(event) => event.stopPropagation()}>
             <div className="mb-4 flex items-center justify-between">
               <div className="flex-1">{brand}</div>
-              <button ref={mobileCloseButtonRef} className="ml-2 grid min-h-11 min-w-11 place-items-center rounded-md text-[#aaa9b7] hover:bg-white/10 hover:text-white" onClick={() => setMobileMenuOpen(false)} aria-label="Close navigation">
+              <button ref={mobileCloseButtonRef} className="ml-2 grid min-h-11 min-w-11 place-items-center rounded-sm text-slate-500 hover:bg-slate-100 hover:text-slate-900" onClick={() => setMobileMenuOpen(false)} aria-label="Close navigation">
                 <X size={18} />
               </button>
             </div>
-            <label className="mb-3 grid gap-1.5 text-xs font-semibold text-indigo-100">
+            <label className="ib-micro mb-3 grid gap-1.5">
               Workspace
-              <select value={activeWorkspace.id} className="min-h-11 w-full rounded-md border border-white/20 bg-[#292a35] px-3 text-sm text-white" onChange={(event) => { openWorkspace(event.target.value); setMobileMenuOpen(false) }}>
+              <select value={activeWorkspace.id} className="ib-shell-select min-h-11 w-full px-3 text-sm normal-case tracking-normal" onChange={(event) => { openWorkspace(event.target.value); setMobileMenuOpen(false) }}>
                 {visibleWorkspaces.map((workspace) => <option key={workspace.id} value={workspace.id}>{workspace.name}</option>)}
               </select>
             </label>
             <div className="min-h-0 flex-1 overflow-y-auto">
-              <Navigation view={view} setView={(next) => { setView(next); setMobileMenuOpen(false) }} hasWorkspace={Boolean(activeWorkspace)} />
+              <Navigation view={view} setView={(next) => { setView(next); setMobileMenuOpen(false) }} hasWorkspace={Boolean(activeWorkspace)} attention={attention} />
             </div>
           </div>
         </div>

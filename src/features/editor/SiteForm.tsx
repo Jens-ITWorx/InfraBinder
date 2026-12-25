@@ -1,10 +1,11 @@
 import { useState } from 'react'
 import { RelationSelector, TextAreaInput, TextInput } from '../../components/forms/FormControls'
 import { Badge } from '../../components/panels/StatusBadge'
-import { hasValidationErrors, validateSiteDraft, type FormValidationResult } from '../../lib/forms'
+import { mayStore, validateSiteDraft, type FormValidationResult } from '../../lib/forms'
 import type { Site, Workspace } from '../../types'
 import type { ScopedWorkspaceData } from '../../types/appContracts'
 import type { LocalFirstData } from '../../types/dataContracts'
+import { newRecordId } from '../../lib/recordIds'
 import { FormShell } from './EditorFormShell'
 
 export function SiteForm({ mode, item, workspace, data, scoped, onClose, onSave }: { mode: 'create' | 'edit'; item?: Site; workspace: Workspace; data: LocalFirstData; scoped: ScopedWorkspaceData; onClose: () => void; onSave: (site: Site) => void }) {
@@ -17,7 +18,7 @@ export function SiteForm({ mode, item, workspace, data, scoped, onClose, onSave 
     qualityScore: item.qualityScore ?? 0,
     missingFields: item.missingFields ?? [],
   } : {
-    id: `site-${workspace.id}-${Date.now()}`,
+    id: newRecordId('site', workspace.id),
     workspaceId: workspace.id,
     name: '',
     type: 'Office',
@@ -35,8 +36,7 @@ export function SiteForm({ mode, item, workspace, data, scoped, onClose, onSave 
   const submit = () => {
     const result = validateSiteDraft(draft, data, workspace.id)
     setValidation(result)
-    if (hasValidationErrors(result)) return
-    if (Object.keys(result.warnings).length && JSON.stringify(validation?.warnings ?? {}) !== JSON.stringify(result.warnings)) return
+    if (!mayStore(result, validation)) return
     onSave({ ...draft, ...result.value, updatedAt: new Date().toISOString() } as Site)
   }
   return (

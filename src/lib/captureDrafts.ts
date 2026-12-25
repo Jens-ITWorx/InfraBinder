@@ -1,9 +1,12 @@
 import type { Attachment, AttachmentCategory, CaptureNote, Document, DocumentVersion, KnownIssue, Procedure } from '../types'
+import type { LocalFirstData } from '../types/dataContracts'
 import { captureTitle } from './captureText'
+import { newRecordId } from './recordIds'
+import { describeLinkedObject } from './workspaceFormatting'
 
 export function buildKnownIssueDraftFromCapture(note: CaptureNote, now = new Date().toISOString()): KnownIssue {
   return {
-    id: `ki-${note.workspaceId}-${Date.now()}`,
+    id: newRecordId('ki', note.workspaceId),
     workspaceId: note.workspaceId,
     title: captureTitle(note),
     linkedObjectIds: note.linkedObjectIds,
@@ -19,9 +22,9 @@ export function buildKnownIssueDraftFromCapture(note: CaptureNote, now = new Dat
   }
 }
 
-export function buildProcedureDraftFromCapture(note: CaptureNote, now = new Date().toISOString()): Procedure {
+export function buildProcedureDraftFromCapture(data: LocalFirstData, note: CaptureNote, now = new Date().toISOString()): Procedure {
   return {
-    id: `proc-${note.workspaceId}-${Date.now()}`,
+    id: newRecordId('proc', note.workspaceId),
     workspaceId: note.workspaceId,
     title: captureTitle(note),
     category: 'Captured draft',
@@ -31,8 +34,8 @@ export function buildProcedureDraftFromCapture(note: CaptureNote, now = new Date
     steps: [`Review capture note: ${note.rawText}`],
     verification: '',
     escalation: '',
-    relatedAssetIds: note.linkedObjectIds.filter((id) => id.startsWith('ast-')),
-    relatedServiceIds: note.linkedObjectIds.filter((id) => id.startsWith('srv-')),
+    relatedAssetIds: note.linkedObjectIds.filter((id) => data.assets.some((item) => item.id === id)),
+    relatedServiceIds: note.linkedObjectIds.filter((id) => data.services.some((item) => item.id === id)),
     qualityScore: 0,
     missingFields: [],
     createdAt: now,
@@ -65,7 +68,7 @@ export function buildCaptureAttachmentDraft(
   }
 }
 
-export function buildCaptureDocumentDraft(note: CaptureNote, now: string): Document {
+export function buildCaptureDocumentDraft(data: LocalFirstData, note: CaptureNote, now: string): Document {
   const title = `Capture Draft - ${captureTitle(note)}`
   return {
     id: `doc-${note.workspaceId}-${Date.parse(now)}-${note.id}`,
@@ -80,7 +83,7 @@ export function buildCaptureDocumentDraft(note: CaptureNote, now: string): Docum
     content: [
       `# ${title}`,
       '',
-      `Workspace: ${note.workspaceId}`,
+      `Workspace: ${describeLinkedObject(data, note.workspaceId)}`,
       'Scope: current workspace data only',
       `Generated at: ${now}`,
       'Data source: local-first browser data',
@@ -92,7 +95,7 @@ export function buildCaptureDocumentDraft(note: CaptureNote, now: string): Docum
       '## Linked Context',
       '',
       note.linkedObjectIds.length
-        ? note.linkedObjectIds.map((id) => `- ${id}`).join('\n')
+        ? note.linkedObjectIds.map((id) => `- ${describeLinkedObject(data, id)}`).join('\n')
         : '- No linked objects yet',
       '',
       '## Next Actions',

@@ -1,6 +1,7 @@
 import type { Procedure, ProcedureRun, ProcedureStep } from '../../types'
 import type { LocalFirstData } from '../../types/dataContracts'
 import { normalizeProcedureSteps, procedureStepTypeLabel } from '../../lib/procedures'
+import { useDocumentGenerator } from '../../components/documentGenerator'
 import { Badge } from '../../components/panels/StatusBadge'
 import {
   ActivityCard,
@@ -37,12 +38,14 @@ export function ProcedureDetail({
   procedureRunHandlers: ProcedureRunHandlers
 }) {
   const steps = normalizeProcedureSteps(procedure)
+  const openGenerator = useDocumentGenerator()
   return (
     <DetailPanel
       title={procedure.title}
       subtitle={`${procedure.category} - ${steps.length} steps`}
       actions={['Generate procedure doc', ...reviewActions, 'Edit', 'Archive', 'Delete']}
       actionHandlers={{
+        'Generate procedure doc': () => openGenerator({ documentType: 'procedure document', scope: 'procedure', scopeId: procedure.id }),
         'Mark as reviewed': () => lifecycle.onMarkReviewed(procedure),
         'Mark as needs review': () => lifecycle.onMarkNeedsReview(procedure),
         'Set review interval': () => lifecycle.onSetReviewInterval(procedure),
@@ -57,9 +60,9 @@ export function ProcedureDetail({
       <ProcedureTextSection title="When to use" text={procedure.whenToUse} />
       <Section title="Requirements">{procedure.requirements.map((requirement) => <Badge key={requirement}>{requirement}</Badge>)}</Section>
       <ProcedureStepsSection steps={steps} />
-      <ProcedureRunPanel procedure={procedure} runs={runs} handlers={procedureRunHandlers} />
+      <ProcedureRunPanel key={procedure.id} procedure={procedure} runs={runs} handlers={procedureRunHandlers} />
       <ProcedureTextSection title="Verification" text={procedure.verification} />
-      <Section title="Related services">{procedure.relatedServiceIds.map((id) => <Badge key={id} tone="blue">{data.services.find((service) => service.id === id)?.name ?? id}</Badge>)}</Section>
+      <Section title="Related services">{procedure.relatedServiceIds.map((id) => <Badge key={id} tone="service">{data.services.find((service) => service.id === id)?.name ?? id}</Badge>)}</Section>
       <AttachmentSection workspace={data.workspaces.find((item) => item.id === procedure.workspaceId) ?? data.workspaces[0]} data={data} linkedObjectType="procedure" linkedObjectId={procedure.id} handlers={attachmentHandlers} />
       <ActivityCard events={entityActivity(data, procedure.id)} />
     </DetailPanel>

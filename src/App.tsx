@@ -9,20 +9,33 @@ import { useConfirmDialogWorkflow } from './app/useConfirmDialogWorkflow'
 import { buildAppActionHandlers } from './app/appActionBuilders'
 import { useAppUiState } from './app/useAppUiState'
 import { applyObjectFocusToUrl } from './app/routes'
-import { useEffect } from 'react'
+import { useEffect, useMemo } from 'react'
+import { buildAttentionModel } from './lib/attention'
+import { applySystemState } from './theme/theme'
 
 function AppLoadingState() {
   return (
     <section aria-label="Loading workspace" aria-busy="true" className="animate-pulse">
-      <div className="mb-5 border-b border-[#dedce8] pb-5">
-        <div className="h-8 w-56 rounded-md bg-[#e8e6ef]" />
-        <div className="mt-3 h-4 max-w-xl rounded bg-[#eeecf3]" />
+      <div className="mb-6 border-b border-slate-200 pb-5">
+        <div className="h-3 w-40 rounded-sm bg-slate-100" />
+        <div className="mt-3 h-7 w-72 rounded-sm bg-slate-100" />
       </div>
-      <div className="grid gap-4 md:grid-cols-3">
-        {[0, 1, 2].map((item) => <div key={item} className="h-28 rounded-lg border border-[#e4e2eb] bg-white shadow-sm" />)}
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(20rem,1fr)]">
+        <div className="ib-frame h-[26rem]" />
+        <div className="ib-frame h-[26rem]" />
       </div>
-      <div className="mt-4 h-80 rounded-lg border border-[#e4e2eb] bg-white shadow-sm" />
       <span className="sr-only">Loading local workspace data</span>
+    </section>
+  )
+}
+
+function StorageUnreadable() {
+  return (
+    <section className="ib-frame max-w-2xl p-6" data-testid="storage-unreadable">
+      <h1 className="text-xl font-semibold text-slate-950">Your local data could not be read</h1>
+      <p role="alert" className="mt-2 text-sm leading-6 text-slate-700">The browser did not give access to the stored workspaces. Nothing was overwritten. This usually passes after closing other tabs with InfraBinder or restarting the browser.</p>
+      <p className="mt-2 text-sm leading-6 text-slate-700">Do not clear the site data of this page: that would delete the workspaces.</p>
+      <button type="button" className="ib-primary-button mt-4 px-4 py-2" onClick={() => window.location.reload()}>Try again</button>
     </section>
   )
 }
@@ -30,10 +43,11 @@ function AppLoadingState() {
 function App() {
   const ui = useAppUiState()
   const {
-    repository,
     state,
-    setState,
-    dataReady,
+    loadState,
+    offline,
+    saveFailed,
+    retrySave,
     data,
     activeWorkspaceId,
     setActiveWorkspaceId,
@@ -45,9 +59,9 @@ function App() {
     mobileMenuOpen,
     setMobileMenuOpen,
     saveStatus,
-    setSaveStatus,
     appSettings,
     persistSettings,
+    persistImportSnapshots,
     patchSettings,
     persistState,
     persistWithAudits,
@@ -55,9 +69,15 @@ function App() {
     setTransientStatus,
     openWorkspace,
   } = useInfraBinderAppState()
+  const dataReady = loadState === 'ready'
   useEffect(() => applyObjectFocusToUrl(ui.objectFocus), [ui.objectFocus])
+  const attention = useMemo(
+    () => (dataReady && activeWorkspace ? buildAttentionModel(data, activeWorkspace.id, appSettings) : null),
+    [dataReady, data, activeWorkspace, appSettings],
+  )
+  useEffect(() => applySystemState(attention?.state ?? 'calm'), [attention?.state])
 
-  const confirmWorkflow = useConfirmDialogWorkflow({ setSaveStatus })
+  const confirmWorkflow = useConfirmDialogWorkflow({ setTransientStatus })
 
   const actions = buildAppActionHandlers({
     lifecycle: {
@@ -75,10 +95,8 @@ function App() {
     },
     system: {
       state,
-      repository,
       appSettings,
-      setState,
-      setSaveStatus,
+      setTransientStatus,
       setActiveWorkspaceId,
       setView,
       setMobileMenuOpen,
@@ -88,13 +106,14 @@ function App() {
       setSampleRestoreState: ui.setSampleRestoreState,
       setSampleRestoreError: ui.setSampleRestoreError,
       requestConfirm: confirmWorkflow.requestConfirm,
-      patchSettings,
       persistSettings,
+      persistImportSnapshots,
       persistState,
     },
     editor: {
       state,
       activeWorkspaceId,
+      editor: ui.editor,
       captureConversion: ui.captureConversion,
       persistState,
       persistWithAudit,
@@ -103,6 +122,7 @@ function App() {
       setActiveWorkspaceId,
       setCaptureConversion: ui.setCaptureConversion,
       setEditor: ui.setEditor,
+      setTransientStatus,
       setView,
     },
     capture: {
@@ -167,6 +187,7 @@ function App() {
 
   const content = dataReady ? (
     <AppMainContent
+      attention={attention}
       view={view}
       setView={setView}
       data={data}
@@ -191,7 +212,7 @@ function App() {
       setObjectFocus={ui.setObjectFocus}
       setTransientStatus={setTransientStatus}
     />
-  ) : <AppLoadingState />
+  ) : loadState === 'failed' ? <StorageUnreadable /> : <AppLoadingState />
 
   return (
     <AppShell
@@ -203,10 +224,14 @@ function App() {
       mobileMenuOpen={mobileMenuOpen}
       setMobileMenuOpen={setMobileMenuOpen}
       saveStatus={saveStatus}
+      saveFailed={saveFailed}
+      onRetrySave={retrySave}
+      offline={offline}
       sampleRestoreState={ui.sampleRestoreState}
       onQuickAdd={() => ui.setQuickCaptureOpen(true)}
       onOpenCommandPalette={() => commandPalette.setOpen(true)}
       content={content}
+      attention={attention}
     >
       <CommandPalette
         open={commandPalette.open}
@@ -232,7 +257,6 @@ function App() {
         onCancelConfirm={confirmWorkflow.cancelConfirm}
         onApplyConfirm={confirmWorkflow.applyConfirm}
         editor={ui.editor}
-        setEditor={ui.setEditor}
         editorActions={actions.editorActions}
       />
     </AppShell>

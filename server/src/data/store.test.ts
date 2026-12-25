@@ -25,7 +25,7 @@ describe('transactional SQLite store', () => {
     expect(initial.preferences).toEqual({ compactView: false })
     const updated = store.updateProfile(initial.email, { preferences: { compactView: true } })
     expect(updated.preferences.compactView).toBe(true)
-    expect(store.storageHealth()).toMatchObject({ ready: true, driver: 'sqlite', schemaVersion: 5 })
+    expect(store.storageHealth()).toMatchObject({ ready: true, driver: 'sqlite', schemaVersion: 6 })
   }, 30_000)
 
   it('stores only a secret hash and rejects revoked keys', async () => {

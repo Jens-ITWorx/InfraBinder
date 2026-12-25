@@ -78,9 +78,9 @@ export function SearchControlsPanel({
 }) {
   return (
     <div className="ib-search-layout">
-      <aside className="order-2 border-t border-[#dedce8] bg-[#f8f6fc] p-3 lg:order-1 lg:border-r lg:border-t-0">
+      <aside className="order-2 border-t border-slate-200 bg-slate-50 p-3 lg:order-1 lg:border-r lg:border-t-0">
         <div className="ib-kicker mb-2">Search workspace</div>
-        <p className="mb-4 text-xs leading-5 text-[#696878]">Reuse focused views and jump back into recent investigations.</p>
+        <p className="mb-4 text-xs leading-5 text-slate-600">Reuse focused views and jump back into recent investigations.</p>
         <SavedViewsBar views={activeSavedViews} onApplySavedView={onApplySavedView} onArchiveView={onArchiveView} />
         <RecentSearchesBar searches={recentSearches} onRecentSearch={onRecentSearch} />
       </aside>

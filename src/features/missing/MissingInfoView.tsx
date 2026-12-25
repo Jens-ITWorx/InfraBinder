@@ -1,22 +1,24 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import type { Workspace } from '../../types'
 import type { LocalFirstData } from '../../types/dataContracts'
-import type { MissingInformationItem } from '../../lib/workspaceTypes'
+import type { ObjectFocus } from '../../lib/objectFocus'
+import { reviewableEntitiesForHealth, reviewFocus } from '../../lib/reportWorkspaceHealth'
 import { buildMissingInformation } from '../../lib/workspaceMissingInformation'
 import { buildReviewIssues } from '../../lib/lifecycle'
 import { PageHeader } from '../../components/panels/PageHeader'
-import { Badge } from '../../components/panels/StatusBadge'
 import { EmptyState } from '../../components/panels/EmptyState'
-import { CircularMetric } from '../../components/panels/CircularMetric'
-import { MetricStack } from '../../components/panels/MetricStack'
-import { reviewableEntitiesForWorkspace } from '../shared/reviewHelpers'
-import { LifecycleSummaryCard, MissingInfoCard, MissingInfoTabs, ReviewIssueMini, SeverityCard } from './MissingInfoCards'
+import { MissingInfoCard, MissingInfoTabs, ReviewIssueMini } from './MissingInfoCards'
 
-export function MissingInfoView({ workspace, data, onOpenObject }: { workspace: Workspace; data: LocalFirstData; onOpenObject: (item: MissingInformationItem) => void }) {
+export function MissingInfoView({ workspace, data, onOpenObject }: { workspace: Workspace; data: LocalFirstData; onOpenObject: (item: ObjectFocus) => void }) {
   const [tab, setTab] = useState('All')
   const [showAll, setShowAll] = useState(false)
-  const items = buildMissingInformation(data, workspace.id)
-  const reviewIssues = buildReviewIssues(reviewableEntitiesForWorkspace(data, workspace.id))
+  const [query, setQuery] = useState('')
+  const [category, setCategory] = useState('')
+  const items = useMemo(() => buildMissingInformation(data, workspace.id), [data, workspace.id])
+  const reviewIssues = useMemo(() => buildReviewIssues(reviewableEntitiesForHealth(data, workspace.id))
+    .sort((a, b) => reviewRank(a.category) - reviewRank(b.category)), [data, workspace.id])
+  const matches = reviewIssues.filter(item => (!category || category === item.category)
+    && item.entityName.toLowerCase().includes(query.trim().toLowerCase()))
   const reviewOverdue = reviewIssues.filter((item) => item.category === 'overdue')
   const reviewNever = reviewIssues.filter((item) => item.category === 'never_reviewed')
   const reviewChanged = reviewIssues.filter((item) => item.category === 'recently_changed')
@@ -25,59 +27,75 @@ export function MissingInfoView({ workspace, data, onOpenObject }: { workspace: 
     important: items.filter((item) => item.severity === 'important').length,
     low: items.filter((item) => item.severity === 'low').length,
   }
-  const tabs = ['All', 'Critical', 'Assets', 'Services', 'Procedures', 'Network', 'Sites']
+  const tabs = ['All', 'Critical', 'Assets', 'Services', 'Procedures', 'Network', 'Sites', 'Locations', 'Racks', 'Vendors', 'Licenses', 'Contracts']
   const filtered = items.filter((item) => {
     if (tab === 'All') return true
     if (tab === 'Critical') return item.severity === 'critical'
-    if (tab === 'Assets') return item.objectType === 'Asset'
-    if (tab === 'Services') return item.objectType === 'Service'
-    if (tab === 'Procedures') return item.objectType === 'Procedure'
-    return item.field.toLowerCase().includes(tab.toLowerCase().slice(0, -1))
+    return item.objectType === (tab === 'Network' ? tab : tab.slice(0, -1))
   })
+  const severityOrder = { critical: 0, important: 1, low: 2 } as Record<string, number>
+  filtered.sort((a, b) => (severityOrder[a.severity] ?? 3) - (severityOrder[b.severity] ?? 3))
   const visibleItems = showAll ? filtered : filtered.slice(0, 12)
   const hiddenCount = Math.max(0, filtered.length - visibleItems.length)
   return (
     <section>
-      <PageHeader title="Missing Information" description={`Documentation debt for ${workspace.name}. Each card points to an actionable missing field or context gap.`} />
-      <div className="mb-4 grid gap-3 md:grid-cols-2 xl:grid-cols-[1.25fr_repeat(3,minmax(0,1fr))]">
-        <article className="ib-card flex items-center gap-4 p-4">
-          <CircularMetric value={workspace.qualityScore} label="Compliance" detail={`${items.length} open gaps`} tone={workspace.qualityScore >= 80 ? 'emerald' : workspace.qualityScore >= 60 ? 'amber' : 'rose'} size="md" />
-          <div className="min-w-0 flex-1">
-            <span className="ib-kicker">Documentation debt</span>
-            <div className="mt-2"><MetricStack label="Gap severity" segments={[
-              { label: 'Critical', value: severityCounts.critical, tone: 'rose' },
-              { label: 'Important', value: severityCounts.important, tone: 'amber' },
-              { label: 'Low', value: severityCounts.low, tone: 'slate' },
-            ]} /></div>
-          </div>
-        </article>
-        <SeverityCard label="Critical" count={severityCounts.critical} description="Blocks reliable handover or recovery confidence." tone="red" />
-        <SeverityCard label="Important" count={severityCounts.important} description="Needed for support escalation and asset ownership." tone="amber" />
-        <SeverityCard label="Low" count={severityCounts.low} description="Improves procedure clarity and long-term maintainability." tone="slate" />
-      </div>
-      <div className="mb-4 rounded-lg border border-slate-200 bg-white p-3 shadow-sm sm:p-4">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="font-semibold">Review issues</h2>
-            <p className="mt-1 text-sm leading-6 text-slate-600">Lifecycle signals for stale, never reviewed or recently changed documentation.</p>
-          </div>
-          <Badge tone={reviewIssues.length ? 'amber' : 'green'}>{reviewIssues.length} review items</Badge>
+      <PageHeader title="Review Queue" description={`Missing information and review lifecycle for ${workspace.name}. Network gaps are included here and counted under Network in navigation.`} />
+      <dl className="ib-signal-strip mb-5" data-testid="review-queue-signal">
+        <div title="All documentation gaps, including network gaps">
+          <dt>Open gaps</dt>
+          <dd>{items.length}</dd>
         </div>
-        <div className="grid gap-3 md:grid-cols-3">
-          <LifecycleSummaryCard label="Review overdue" count={reviewOverdue.length} tone="red" />
-          <LifecycleSummaryCard label="Never reviewed" count={reviewNever.length} tone="amber" />
-          <LifecycleSummaryCard label="Recently changed" count={reviewChanged.length} tone="blue" />
+        <div data-tone={severityCounts.critical ? 'danger' : undefined} title="Blocks reliable handover or recovery confidence">
+          <dt>Critical</dt>
+          <dd>{severityCounts.critical}</dd>
         </div>
-        {!!reviewIssues.length && (
-          <div className="mt-3 grid gap-3 xl:grid-cols-3">
-            {reviewIssues.slice(0, 6).map((item) => <ReviewIssueMini key={`${item.entityId}-${item.category}`} item={item} />)}
-          </div>
-        )}
-      </div>
-      <MissingInfoTabs tabs={tabs} active={tab} setActive={setTab} />
-      <div className="mt-4 rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm leading-6 text-blue-950">
-        Showing {visibleItems.length} of {filtered.length} items for this filter. Start with critical and important cards, then expand the full list when you are doing cleanup work.
-      </div>
+        <div data-tone={severityCounts.important ? 'warning' : undefined} title="Needed for support escalation and asset ownership">
+          <dt>Important</dt>
+          <dd>{severityCounts.important}</dd>
+        </div>
+        <div title="Improves procedure clarity and long-term maintainability">
+          <dt>Low</dt>
+          <dd>{severityCounts.low}</dd>
+        </div>
+        <div title="Lifecycle signals: overdue, never reviewed or recently changed; the same number as Review health on the overview">
+          <dt>Review items</dt>
+          <dd>{reviewIssues.length}</dd>
+        </div>
+      </dl>
+      <section className="ib-card mb-5 p-4" aria-labelledby="review-issues-heading">
+        <div className="flex flex-wrap items-baseline justify-between gap-3">
+          <div className="ib-section-heading"><span className="ib-section-index">01 /</span><h2 id="review-issues-heading">Review issues</h2></div>
+          <p className="ib-review-breakdown">
+            <span data-tone={reviewOverdue.length ? 'danger' : undefined}>{reviewOverdue.length} overdue</span>
+            <span>{reviewNever.length} never reviewed</span>
+            <span>{reviewChanged.length} recently changed</span>
+          </p>
+        </div>
+        {reviewIssues.length ? (
+          <>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <input className="input min-w-0 flex-1" type="search" aria-label="Filter reviews" placeholder="Find a record…" value={query} onChange={event => setQuery(event.target.value)} />
+              <select aria-label="Review status" className="input w-auto" value={category} onChange={event => setCategory(event.target.value)}>
+                <option value="">All statuses</option>
+                <option value="overdue">Overdue</option>
+                <option value="recently_changed">Recently changed</option>
+                <option value="never_reviewed">Never reviewed</option>
+              </select>
+            </div>
+            <p className="ib-review-more" role="status">{matches.length} of {reviewIssues.length} review items</p>
+            <ul className="ib-review-list">
+              {matches.map(item => <ReviewIssueMini key={item.entityId} item={item} type={reviewFocus(data, item.entityId)?.objectType} onOpen={() => {
+                const focus = reviewFocus(data, item.entityId)
+                if (focus) onOpenObject(focus)
+              }} />)}
+            </ul>
+            {!matches.length && <button className="ib-secondary-button" onClick={() => { setQuery(''); setCategory('') }}>Clear review filters</button>}
+          </>
+        ) : <p className="mt-3 text-sm text-slate-600">Every record is inside its review window.</p>}
+      </section>
+      <div className="ib-section-heading mb-3"><span className="ib-section-index">02 /</span><h2>Missing information</h2></div>
+      <MissingInfoTabs tabs={tabs} active={tab} setActive={value => { setTab(value); setShowAll(false) }} />
+      <p className="ib-review-more mt-3" role="status">Showing {visibleItems.length} of {filtered.length} for this filter</p>
       <div className="mt-4 grid gap-3 xl:grid-cols-2">
         {visibleItems.map((item) => <MissingInfoCard key={item.id} item={item} onOpenObject={() => onOpenObject(item)} />)}
         {!filtered.length && <EmptyState text="No documentation debt in this filter. Use this view to keep handover gaps visible before they become support blockers." />}
@@ -91,4 +109,9 @@ export function MissingInfoView({ workspace, data, onOpenObject }: { workspace: 
       )}
     </section>
   )
+}
+
+/** Overdue first, then what changed since its review, then records never reviewed. */
+function reviewRank(category: string) {
+  return ['overdue', 'due_soon', 'recently_changed', 'never_reviewed'].indexOf(category) >>> 0
 }

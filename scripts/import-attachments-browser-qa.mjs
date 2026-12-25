@@ -1,5 +1,5 @@
 import { clickButton, downloadFromButton, expectVisibleText, hasHorizontalOverflow, isReachable, resolveBrowserExecutable } from './browserQaHelpers.mjs'
-import { createBrowserQaSession, openSeededInfraBinder, assertNoConsoleErrors, setSettingsImportText, openMobileNavigationItem } from './browserQaScenarios.mjs'
+import { assertNoConsoleErrors, confirmSampleRestore, createBrowserQaSession, openMobileNavigationItem, openSeededInfraBinder, setSettingsImportText, switchWorkspace } from './browserQaScenarios.mjs'
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -44,7 +44,6 @@ try {
   await expectVisibleText(page, 'Expected')
 
   await runImportMode(page, backupText, 'merge-new', 'Merge new records only completed', true)
-  await runImportMode(page, backupText, 'skip-conflicts', 'Skip conflicts completed')
   await runImportMode(page, backupText, 'merge-overwrite', 'Merge and overwrite conflicts completed')
   await runImportMode(page, backupText, 'single-workspace', 'Import single workspace completed')
   await runImportMode(page, backupText, 'import-as-new-workspace', 'Import as new workspace completed')
@@ -84,14 +83,13 @@ try {
 
   await clickButton(page, 'Backup & safety')
   await page.getByTestId('sample-restore-open-settings').click()
-  await page.getByTestId('reset-demo-confirm').click()
-  await waitForSampleRestore(page)
+  await confirmSampleRestore(page)
   await openDesktopNav(page, 'Search')
   await page.getByPlaceholder('Search active workspace...').fill('qa-import-attachment')
   await expectVisibleText(page, 'No ACME Logistics results')
   await page.getByPlaceholder('Search active workspace...').fill('LP-MAG-02')
   await expectVisibleText(page, 'LP-MAG-02')
-  await page.locator('header select').selectOption('ws-nova')
+  await switchWorkspace(page, 'ws-nova')
   await openDesktopNav(page, 'Search')
   await page.getByPlaceholder('Search active workspace...').fill('qa-import-attachment')
   await expectVisibleText(page, 'No Nova Accountancy results')
@@ -110,7 +108,7 @@ try {
     executablePath,
     attachmentJsonMetadataOnly: true,
     invalidImport: 'passed',
-    importModes: ['merge-new', 'skip-conflicts', 'merge-overwrite', 'single-workspace', 'import-as-new-workspace'],
+    importModes: ['merge-new', 'merge-overwrite', 'single-workspace', 'import-as-new-workspace'],
     orphanBlobCleanup: 'passed',
     novaIsolation: 'passed',
     desktopOverflow,
@@ -141,18 +139,6 @@ async function runImportMode(page, backupText, mode, expectedText, cancelOnly = 
 
 async function openDesktopNav(page, name) {
   await clickButton(page, name)
-}
-
-async function waitForSampleRestore(page) {
-  await page.waitForFunction(() => {
-    const status = document.querySelector('[data-testid="app-status"]')?.textContent ?? ''
-    const activeWorkspace = document.querySelector('header select') instanceof HTMLSelectElement
-      ? document.querySelector('header select')?.value
-      : ''
-    const body = document.body.textContent ?? ''
-    return status.includes('Sample data restored.')
-      || (activeWorkspace === 'ws-acme' && body.includes('ACME Logistics'))
-  }, null, { timeout: 10_000 })
 }
 
 async function waitForAttachmentCleanup(page) {

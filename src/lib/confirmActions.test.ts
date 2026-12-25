@@ -20,4 +20,9 @@ describe('confirm action copy', () => {
     expect(confirm.destructive).toBe(true)
     expect(confirm.message).toContain('all related local records')
   })
+
+  it('names what goes along with a deleted record', () => {
+    const confirm = buildEntityConfirm('delete', 'Site', 'Headquarters', ['Also deleted: 2 locations.'])
+    expect(confirm.message).toContain('Also deleted: 2 locations.')
+  })
 })

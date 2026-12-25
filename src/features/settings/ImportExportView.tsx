@@ -25,7 +25,7 @@ export function ImportExportView({
   workspace: Workspace
   data: LocalFirstData
   onRestoreSample: () => void
-  onImport: (payload: unknown, plan: ImportPlan) => ImportReport
+  onImport: (payload: unknown, plan: ImportPlan) => Promise<ImportReport>
   onImportCsv: (importType: CsvImportType, csv: string, workspaceId: string, profile: CsvImportProfile, options?: CsvImportOptions) => CsvImportReport
   onExport: (summary: string, workspaceId?: string) => void
   onOpenPackBuilder: () => void

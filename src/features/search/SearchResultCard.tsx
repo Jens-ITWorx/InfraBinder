@@ -1,22 +1,23 @@
 import type { AdvancedSearchResult } from '../../lib/product'
 import type { SearchResult } from '../../lib/workspaceTypes'
-import { commandTargetView } from '../../lib/commandPalette'
+import { DomainMark } from '../../components/domain/DomainMark'
 import { Badge } from '../../components/panels/StatusBadge'
 import { QualityBar } from '../../components/panels/QualityBar'
 
-export function SearchResultCard({ result, onOpen }: { result: SearchResult | AdvancedSearchResult; onOpen: () => void }) {
+export function SearchResultCard({ result, opensIn, onOpen }: { result: SearchResult | AdvancedSearchResult; opensIn: string; onOpen: () => void }) {
   return (
-    <article className="rounded-md border border-[#e4e2eb] bg-[#fdfcff] p-3 transition hover:border-[#aaa7bd] hover:bg-white">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <div className="break-words text-[13px] font-semibold text-[#272832]">{result.title}</div>
-          <p className="mt-1 line-clamp-2 text-xs leading-5 text-[#696878]">{result.context}</p>
+    <article className="rounded-md border border-slate-200 bg-white p-3 transition hover:border-slate-400 hover:bg-white">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <DomainMark type={result.type} />
+        <div className="min-w-0 flex-[1_1_12rem]">
+          <div className="break-words text-[13px] font-semibold text-slate-900">{result.title}</div>
+          <p className="mt-1 line-clamp-2 text-xs leading-5 text-slate-600">{result.context}</p>
         </div>
-        <div className="flex shrink-0 flex-wrap justify-end gap-1.5">
-          <Badge tone={result.type === 'Known Issue' ? 'amber' : result.type === 'Asset' ? 'blue' : result.type === 'Network' ? 'indigo' : 'slate'}>{result.type}</Badge>
-          {'archived' in result && result.archived && <Badge tone="amber">Archived</Badge>}
-          {'needsReview' in result && result.needsReview && <Badge tone="red">Needs review</Badge>}
-          {'hasMissingInfo' in result && result.hasMissingInfo && <Badge tone="amber">Missing info</Badge>}
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+          <Badge>{result.type}</Badge>
+          {'archived' in result && result.archived && <span className="ib-review-category">archived</span>}
+          {'needsReview' in result && result.needsReview && <span className="ib-review-category" data-tone="warning">needs review</span>}
+          {'hasMissingInfo' in result && result.hasMissingInfo && <span className="ib-review-category" data-tone="warning">missing info</span>}
         </div>
       </div>
       <div className="mt-3 flex flex-wrap gap-1.5">
@@ -24,10 +25,10 @@ export function SearchResultCard({ result, onOpen }: { result: SearchResult | Ad
       </div>
       {typeof result.qualityScore === 'number' && <div className="mt-3"><QualityBar score={result.qualityScore} /></div>}
       <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
-        <span className="text-xs text-slate-500">Opens in {commandTargetView(result.type).replaceAll('-', ' ')}</span>
+        <span className="text-xs text-slate-500">Opens in {opensIn.replaceAll('-', ' ')}</span>
         <button
           type="button"
-          className="ib-primary-button min-h-8 px-3 py-1.5 text-xs"
+          className="ib-secondary-button min-h-8 px-3 py-1.5 text-xs"
           onClick={onOpen}
           data-testid={`open-search-result-${result.type.toLowerCase().replaceAll(' ', '-')}-${result.id}`}
         >

@@ -102,13 +102,12 @@ export function buildTemplateLibraryActions({
     setTransientStatus('Custom templates export downloaded', 1800)
   }
 
+  /** Throws when nothing can be imported, so the dialog can show why and keep the pasted text. */
   const importTemplates = (payload: unknown) => {
-    let result: ReturnType<typeof importTemplatesJson>
-    try {
-      result = importTemplatesJson(state, payload)
-    } catch (error) {
-      setTransientStatus(error instanceof Error ? error.message : 'Template import failed', 2600)
-      return
+    const result = importTemplatesJson(state, payload)
+    if (!result.imported.length) {
+      const skipped = result.warnings.length ? `, ${result.warnings.length} already in the library` : ''
+      throw new Error(`None of these templates can be imported: ${result.rejected.length} rejected${skipped}.`)
     }
     requestConfirm({
       title: 'Import templates?',

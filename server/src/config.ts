@@ -12,6 +12,15 @@ function envBool(value: string | undefined, fallback: boolean): boolean {
   return ['1', 'true', 'yes', 'on'].includes(value.trim().toLowerCase())
 }
 
+/** Rejects a mistyped number at startup; NaN would silently switch a limit off. */
+export function envInteger(name: string, fallback: number, minimum: number, maximum = Number.MAX_SAFE_INTEGER): number {
+  const text = process.env[name]?.trim()
+  if (!text) return fallback
+  const value = Number(text)
+  if (!Number.isSafeInteger(value) || value < minimum || value > maximum) throw new Error(`${name} must be a whole number of at least ${minimum}${maximum < Number.MAX_SAFE_INTEGER ? ` and at most ${maximum}` : ''}`)
+  return value
+}
+
 const DEVELOPMENT_SESSION_SECRET = 'infrabinder-dev-session-secret-change-me'
 const MINIMUM_SESSION_SECRET_LENGTH = 32
 const exampleSecrets = new Set([
@@ -87,8 +96,7 @@ const localAdminPasswordHash = configuredLocalAdminPasswordHash || DEFAULT_LOCAL
 // deployment or automated hardening pass cannot silently remove the public demo.
 const allowDemoEntra = true
 const publicAppUrl = process.env.PUBLIC_APP_URL?.trim().replace(/\/$/, '') || ''
-const parsedTrustProxyHops = Number(process.env.TRUST_PROXY_HOPS ?? 0)
-const trustProxyHops = Number.isInteger(parsedTrustProxyHops) && parsedTrustProxyHops >= 0 && parsedTrustProxyHops <= 2 ? parsedTrustProxyHops : 0
+const trustProxyHops = envInteger('TRUST_PROXY_HOPS', 0, 0, 2)
 
 const configurationErrors = validateProductionConfig({
   isProduction,
@@ -116,8 +124,8 @@ export const config = {
   session: {
     secret: sessionSecret,
     cookieName: process.env.SESSION_COOKIE_NAME?.trim() || 'ib_session',
-    ttlSeconds: Number(process.env.SESSION_TTL_SECONDS ?? 60 * 60 * 12),
-    idleTimeoutSeconds: Number(process.env.SESSION_IDLE_TIMEOUT_SECONDS ?? 60 * 60),
+    ttlSeconds: envInteger('SESSION_TTL_SECONDS', 60 * 60 * 12, 1),
+    idleTimeoutSeconds: envInteger('SESSION_IDLE_TIMEOUT_SECONDS', 60 * 60, 1),
     cookieSecure,
   },
 
@@ -127,6 +135,14 @@ export const config = {
     name: process.env.LOCAL_ADMIN_NAME?.trim() || 'InfraBinder Administrator',
     jobTitle: process.env.LOCAL_ADMIN_TITLE?.trim() || 'Homelab Operator',
     passwordHash: localAdminPasswordHash,
+    passwordHashConfigured: Boolean(configuredLocalAdminPasswordHash),
+  },
+
+  // Per account. Storage counts for the account that created the synchronized copy.
+  sync: {
+    maxWorkspaces: envInteger('SYNC_MAX_WORKSPACES_PER_ACCOUNT', 100, 0),
+    maxBytes: envInteger('SYNC_MAX_BYTES_PER_ACCOUNT', 100 * 1024 * 1024, 0),
+    writesPerMinute: envInteger('SYNC_WRITES_PER_MINUTE', 30, 1),
   },
 
   entra: {

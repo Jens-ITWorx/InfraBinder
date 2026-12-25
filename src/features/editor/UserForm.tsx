@@ -1,24 +1,26 @@
 import { useState } from 'react'
 import { RelationSelector, SelectInput, TextAreaInput, TextInput } from '../../components/forms/FormControls'
-import { hasValidationErrors, validateUserDraft, type FormValidationResult } from '../../lib/forms'
+import { mayStore, validateUserDraft, type FormValidationResult } from '../../lib/forms'
 import { getSiteName } from '../../lib/workspaceSelectors'
 import type { User, Workspace } from '../../types'
 import type { ScopedWorkspaceData } from '../../types/appContracts'
 import type { LocalFirstData } from '../../types/dataContracts'
+import { newRecordId } from '../../lib/recordIds'
 import { FormShell } from './EditorFormShell'
+import { onlyId } from './formDefaults'
 
 export function UserForm({ mode, item, workspace, data, scoped, onClose, onSave }: { mode: 'create' | 'edit'; item?: User; workspace: Workspace; data: LocalFirstData; scoped: ScopedWorkspaceData; onClose: () => void; onSave: (user: User) => void }) {
   const now = new Date().toISOString()
   const [draft, setDraft] = useState<User>(() => item ?? {
-    id: `usr-${workspace.id}-${Date.now()}`,
+    id: newRecordId('usr', workspace.id),
     workspaceId: workspace.id,
     displayName: '',
     username: '',
     department: '',
     role: '',
     email: '',
-    siteId: scoped.sites[0]?.id ?? '',
-    locationId: scoped.locations[0]?.id ?? '',
+    siteId: onlyId(scoped.sites),
+    locationId: '',
     assetIds: [],
     serviceIds: [],
     accessNotes: '',
@@ -28,10 +30,12 @@ export function UserForm({ mode, item, workspace, data, scoped, onClose, onSave 
     updatedAt: now,
   })
   const [validation, setValidation] = useState<FormValidationResult<Partial<User>>>()
+  const siteOf = (locationId: string) => scoped.locations.find((location) => location.id === locationId)?.siteId ?? ''
+  const locationFits = (locationId: string, siteId: string) => !siteId || !siteOf(locationId) || siteOf(locationId) === siteId
   const submit = () => {
     const result = validateUserDraft(draft, data, workspace.id)
     setValidation(result)
-    if (hasValidationErrors(result)) return
+    if (!mayStore(result, validation)) return
     onSave({ ...draft, ...result.value, updatedAt: new Date().toISOString() } as User)
   }
   return (
@@ -42,8 +46,8 @@ export function UserForm({ mode, item, workspace, data, scoped, onClose, onSave 
         <TextInput label="Department" value={draft.department} error={validation?.errors.department} onChange={(department) => setDraft({ ...draft, department })} />
         <TextInput label="Role" value={draft.role} error={validation?.errors.role} onChange={(role) => setDraft({ ...draft, role })} />
         <TextInput label="Email" value={draft.email} error={validation?.errors.email} warning={validation?.warnings.email} onChange={(email) => setDraft({ ...draft, email })} />
-        <SelectInput label="Site" value={draft.siteId} onChange={(siteId) => setDraft({ ...draft, siteId })} options={scoped.sites.map((site) => [site.id, site.name])} />
-        <SelectInput label="Location" value={draft.locationId} onChange={(locationId) => setDraft({ ...draft, locationId })} options={scoped.locations.map((location) => [location.id, `${location.name} (${getSiteName(data, location.siteId)})`])} />
+        <SelectInput label="Site" value={draft.siteId} onChange={(siteId) => setDraft({ ...draft, siteId, locationId: locationFits(draft.locationId, siteId) ? draft.locationId : '' })} options={[['', 'Not assigned'], ...scoped.sites.map((site) => [site.id, site.name] as [string, string])]} />
+        <SelectInput label="Location" value={draft.locationId} onChange={(locationId) => setDraft({ ...draft, locationId, siteId: siteOf(locationId) || draft.siteId })} options={[['', 'Not assigned'], ...scoped.locations.filter((location) => !draft.siteId || !location.siteId || location.siteId === draft.siteId || location.id === draft.locationId).map((location) => [location.id, `${location.name} (${getSiteName(data, location.siteId)})`] as [string, string])]} />
       </div>
       <div className="grid gap-4 xl:grid-cols-2">
         <RelationSelector label="Linked assets" selectedIds={draft.assetIds} options={scoped.assets.map((asset) => ({ id: asset.id, label: asset.name, meta: asset.assetType }))} emptyText="No assets linked yet. Link devices this user depends on." onChange={(assetIds) => setDraft({ ...draft, assetIds })} />

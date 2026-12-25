@@ -43,7 +43,7 @@ export function PackBuilderPreviewPanel({
           <Badge>{otherWorkspaceCount} workspaces excluded</Badge>
         </div>
       </div>
-      <pre className="max-h-[360px] overflow-auto whitespace-pre-wrap break-words rounded-lg border border-slate-800 bg-slate-950 p-4 font-mono text-xs leading-6 text-slate-100 sm:text-sm sm:leading-7">{packTree}</pre>
+      <pre className="max-h-[360px] overflow-auto whitespace-pre-wrap break-words rounded-lg border border-slate-800 bg-black p-4 font-mono text-xs leading-6 text-slate-800 sm:text-sm sm:leading-7">{packTree}</pre>
       <div className="mt-4 grid gap-2 lg:grid-cols-[1fr_auto_auto]">
         <FormField label="Preview file">
           <select data-testid="pack-preview-file-select" className="input" value={previewFile?.name ?? ''} onChange={(event) => onPreviewFileChange(event.target.value)}>

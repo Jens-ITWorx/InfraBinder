@@ -18,18 +18,28 @@ describe('encrypted workspace synchronization', () => {
       return response({ workspace: remoteWorkspace(workspace.id, workspace.name, storedBody) })
     }))
 
-    await pushEncryptedWorkspace({ workspace, data, passphrase: 'correct horse battery staple', baseVersion: 0 })
+    await pushEncryptedWorkspace({ workspace, data, passphrase: 'correct horse battery staple', organizationId: 'org-1', baseVersion: 0 })
     expect(String(storedBody.encryptedPayload)).not.toContain(workspace.name)
     expect(storedBody.checksum).toMatch(/^[a-f0-9]{64}$/)
 
-    const restored = await pullEncryptedWorkspace(workspace.id, 'correct horse battery staple')
+    const restored = await pullEncryptedWorkspace(workspace.id, 'org-1', 'correct horse battery staple')
     expect(restored.payload.meta.workspaceId).toBe(workspace.id)
     expect(restored.payload.meta.scope).toBe('workspace')
   })
 
   it('refuses a server payload whose checksum does not match', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => response({ workspace: { ...remoteWorkspace('ws-1', 'Test', { encryptedPayload: '{}' }), checksum: '0'.repeat(64) } })))
-    await expect(pullEncryptedWorkspace('ws-1', 'correct horse battery staple')).rejects.toThrow('integrity check failed')
+    await expect(pullEncryptedWorkspace('ws-1', 'org-1', 'correct horse battery staple')).rejects.toThrow('integrity check failed')
+  })
+
+  it('addresses the copy of the chosen organization', async () => {
+    const urls: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      urls.push(url)
+      return response({ workspace: { ...remoteWorkspace('ws-1', 'Test', {}), checksum: '0'.repeat(64) } })
+    }))
+    await pullEncryptedWorkspace('ws-1', 'org-2', 'correct horse battery staple').catch(() => undefined)
+    expect(urls).toEqual([expect.stringContaining('/sync/workspaces/ws-1?organizationId=org-2')])
   })
 })
 

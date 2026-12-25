@@ -1,5 +1,5 @@
 import { clickButton, downloadFromButton, expectAnyVisibleText, expectVisibleText, hasHorizontalOverflow, isReachable, resolveBrowserExecutable } from './browserQaHelpers.mjs'
-import { createBrowserQaSession, openSeededInfraBinder, assertNoConsoleErrors, openMobileNavigationItem } from './browserQaScenarios.mjs'
+import { assertNoConsoleErrors, createBrowserQaSession, openMobileNavigationItem, openSeededInfraBinder, switchWorkspace } from './browserQaScenarios.mjs'
 import { mkdtemp, mkdir, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -27,7 +27,7 @@ try {
   await expectVisibleText(page, 'Port')
   const csvDownload = await downloadFromButton(page, 'Export CSV', downloadDir)
   const csv = await readFile(csvDownload.path, 'utf8')
-  if (!csv.includes('Switch,Port,Status,VLAN,Patch panel,Location,Asset,Review,Missing info,Notes')) {
+  if (!csv.includes('Switch,Port,Status,VLAN,Patch panel,Patch port,Location,Asset,Review,Missing info,Notes')) {
     throw new Error('Switch port CSV is missing the expected header')
   }
   if (!csv.includes('SW-MAG-01,24,active')) {
@@ -104,7 +104,6 @@ try {
   await expectVisibleText(page, 'IP registry - reserved')
 
   await clickButton(page, 'Document Generator')
-  await page.getByLabel('Scope').selectOption('network')
   await page.getByLabel('Document type').selectOption('network overview')
   await page.locator('article').filter({ hasText: 'Network Overview' }).first().waitFor({ state: 'visible', timeout: 10_000 })
   await page.locator('article').filter({ hasText: 'QA CSV Cameras VLAN' }).first().waitFor({ state: 'visible', timeout: 10_000 })
@@ -197,7 +196,7 @@ try {
   await page.getByRole('button', { name: 'Archive network object', exact: true }).first().click()
   await page.getByText('QA Warehouse Scanner VLAN Edited', { exact: false }).waitFor({ state: 'hidden', timeout: 10_000 })
 
-  await page.locator('header select').selectOption('ws-nova')
+  await switchWorkspace(page, 'ws-nova')
   await clickButton(page, 'Search')
   await page.getByPlaceholder('Search active workspace...').fill('QA Warehouse Scanner VLAN')
   await expectVisibleText(page, 'No Nova Accountancy results')
@@ -210,7 +209,7 @@ try {
   if ((await page.locator('article').filter({ hasText: 'Rack WH-01' }).count()) > 0) throw new Error('Nova workspace shows ACME rack data')
 
   const desktopOverflow = await hasHorizontalOverflow(page)
-  await page.locator('header select').selectOption('ws-acme')
+  await switchWorkspace(page, 'ws-acme')
   await page.setViewportSize({ width: 390, height: 844 })
   await openMobileNavigationItem(page, 'Network', 'Network')
   const mobileOverflow = await hasHorizontalOverflow(page)

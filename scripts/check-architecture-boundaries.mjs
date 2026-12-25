@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
+import ts from 'typescript'
 
 const SRC_DIR = 'src'
 const sourceFiles = []
@@ -19,12 +20,21 @@ function toPosix(filePath) {
   return filePath.split(path.sep).join('/')
 }
 
+/** Every module a file refers to: static, side-effect, re-exported, `import()` and `import('…').Type`. */
 function readImports(filePath) {
-  const source = readFileSync(filePath, 'utf8')
+  const source = ts.createSourceFile(filePath, readFileSync(filePath, 'utf8'), ts.ScriptTarget.Latest, false)
   const imports = []
-  for (const match of source.matchAll(/from ['"]([^'"]+)['"]/g)) {
-    imports.push(match[1])
+  function add(specifier, lazy = false) {
+    if (specifier && ts.isStringLiteralLike(specifier)) imports.push({ specifier: specifier.text, lazy })
+    else if (lazy) throw new Error(`${filePath}: import() needs a literal path, otherwise its layer cannot be checked`)
   }
+  function visit(node) {
+    if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) add(node.moduleSpecifier)
+    else if (ts.isImportTypeNode(node)) add(node.argument.literal)
+    else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) add(node.arguments[0], true)
+    ts.forEachChild(node, visit)
+  }
+  visit(source)
   return imports
 }
 
@@ -32,6 +42,7 @@ function resolveImport(fromFile, specifier) {
   if (!specifier.startsWith('.')) return null
   const base = path.posix.normalize(path.posix.join(path.posix.dirname(fromFile), specifier))
   const candidates = [
+    base,
     `${base}.ts`,
     `${base}.tsx`,
     `${base}.js`,
@@ -114,10 +125,11 @@ const graph = new Map(sourceFiles.map((filePath) => [filePath, []]))
 const violations = []
 
 for (const filePath of sourceFiles) {
-  for (const specifier of readImports(filePath)) {
+  for (const { specifier, lazy } of readImports(filePath)) {
     const resolved = resolveImport(filePath, specifier)
     if (!resolved) continue
-    graph.get(filePath).push(resolved)
+    // A lazy import runs after both modules are loaded, so it cannot cause an initialization cycle.
+    if (!lazy) graph.get(filePath).push(resolved)
     const reason = isForbiddenImport(filePath, resolved)
     if (reason) {
       violations.push({ from: filePath, to: resolved, reason })

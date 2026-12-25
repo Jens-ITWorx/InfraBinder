@@ -1,5 +1,5 @@
 import { clickButton, expectVisibleText, hasHorizontalOverflow, isReachable, resolveBrowserExecutable } from './browserQaHelpers.mjs'
-import { createBrowserQaSession, openSeededInfraBinder, assertNoConsoleErrors, openPrimaryWorkspace, openMobileNavigationItem } from './browserQaScenarios.mjs'
+import { assertNoConsoleErrors, createBrowserQaSession, openMobileNavigationItem, openPrimaryWorkspace, openSeededInfraBinder, switchWorkspace } from './browserQaScenarios.mjs'
 
 const baseUrl = process.env.QA_BASE_URL ?? 'http://127.0.0.1:5174/'
 const executablePath = resolveBrowserExecutable()
@@ -11,6 +11,7 @@ try {
   await openSeededInfraBinder(page, baseUrl)
   await openPrimaryWorkspace(page, null)
 
+  await verifyQuickNavigation(page)
   await verifyKeyboardShell(page)
   await verifyCoreEditorFlows(page)
 
@@ -20,7 +21,7 @@ try {
   await page.locator('article').filter({ hasText: 'QA A11y Asset' }).first().getByRole('button', { name: 'Restore item' }).click()
   await expectVisibleText(page, 'QA A11y Asset restored')
 
-  await page.locator('header select').selectOption('ws-nova')
+  await switchWorkspace(page, 'ws-nova')
   await clickButton(page, 'Search')
   await page.getByPlaceholder('Search active workspace...').fill('QA A11y Asset')
   await expectVisibleText(page, 'No Nova Accountancy results')
@@ -49,6 +50,22 @@ try {
   }, null, 2))
 } finally {
   await browser.close()
+}
+
+/** Someone who clicks on right away must not lose that click while the first page is still coming in. */
+async function verifyQuickNavigation(page) {
+  await clickButton(page, 'Assets')
+  const middleOf = async (name) => {
+    const box = await page.getByRole('button', { name, exact: true }).filter({ visible: true }).first().boundingBox()
+    return [box.x + box.width / 2, box.y + box.height / 2]
+  }
+  const [assets, network] = [await middleOf('Assets'), await middleOf('Network')]
+  for (let round = 0; round < 3; round += 1) {
+    for (const [target, path] of [[network, /\/network$/], [assets, /\/assets$/]]) {
+      await page.mouse.click(...target)
+      await page.waitForURL(path, { timeout: 5_000 }).catch(() => { throw new Error('A click right after a navigation got lost') })
+    }
+  }
 }
 
 async function verifyKeyboardShell(page) {
@@ -96,6 +113,8 @@ async function createAsset(page) {
   await page.getByRole('dialog', { name: /Edit QA A11y Asset/ }).waitFor({ state: 'visible', timeout: 10_000 })
   await page.getByLabel('Notes').fill('Edited then cancelled by interaction QA.')
   await clickButton(page, 'Cancel')
+  await expectVisibleText(page, 'Discard your changes?')
+  await clickButton(page, 'Discard changes')
   await page.getByTestId('entity-editor-dialog').waitFor({ state: 'hidden', timeout: 10_000 })
   const confirmation = page.getByTestId('app-confirm-dialog')
   await clickButton(page, 'Archive')

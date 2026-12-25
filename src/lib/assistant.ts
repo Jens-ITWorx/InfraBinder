@@ -1,7 +1,11 @@
-import type { CaptureNote } from '../types'
 import type { LocalFirstData } from '../types/dataContracts'
+import { classificationDraft, healthDraft, knownIssueDraft, missingFieldsDraft, openCaptures, procedureDraft, rewriteDraft, type DraftInput } from './assistantDrafts'
+import { captureTitle } from './capture'
 import { buildWorkspaceHealthReport } from './reports'
+import { redactSecretValues } from './secretPatterns'
+import { scopeWorkspaceData } from './workspaceDataScope'
 import { buildMissingInformation } from './workspaceMissingInformation'
+import type { AssistantTone, AssistantWorkspaceSummary } from './assistantTypes'
 import { byWorkspace } from './workspaceSelectors'
 
 export type AssistantTask =
@@ -15,7 +19,9 @@ export type AssistantTask =
 export type AssistantContextOptions = {
   task: AssistantTask
   includeCaptureId?: string
-  tone?: 'internal' | 'customer-facing' | 'handover' | 'executive summary'
+  /** The saved document to rewrite; the newest one when left out. */
+  documentId?: string
+  tone?: AssistantTone
 }
 
 export type AssistantPromptContext = {
@@ -47,39 +53,15 @@ export type AssistantDraft = {
   nextAction: string
 }
 
-export type AssistantWorkspaceSummary = {
-  workspaceId: string
-  workspaceName: string
-  counts: {
-    assets: number
-    services: number
-    procedures: number
-    knownIssues: number
-    captures: number
-    missingInfo: number
-    reviewActions: number
-  }
-  nextActions: string[]
-}
+const secretLabels = ['api key', 'private key', 'license key', 'token', 'secret', 'password']
 
-const secretPatterns: Array<[string, RegExp]> = [
-  ['api key', /\b(api\s*key|apikey)\s*[:=]\s*([^\s,;]+)/gi],
-  ['token', /\b(token|bearer)\s*[:=]?\s+([^\s,;]+)/gi],
-  ['password', /\b(password|passphrase)\s*[:=]\s*([^\s,;]+)/gi],
-  ['private key', /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/gi],
-  ['license key', /\b(license\s*key)\s*[:=]\s*([^\s,;]+)/gi],
-]
-
+/** Replaces secret values and names the kinds that were found, so the user knows what to clean up. */
 export function redactAssistantText(input: string): { text: string; redactions: string[] } {
-  let text = input
-  const redactions: string[] = []
-  for (const [label, pattern] of secretPatterns) {
-    text = text.replace(pattern, () => {
-      if (!redactions.includes(label)) redactions.push(label)
-      return `[redacted ${label}]`
-    })
-  }
-  return { text, redactions }
+  // Drafts are made to be copied elsewhere, so here an odd-looking word after "=" counts as a value too.
+  const text = redactSecretValues(input).replace(/\b((?:api[ _-]?key|token|secret|password)\s*=\s*)(?!\[redacted\])\w+[-_]\S+/gi, '$1[redacted]')
+  if (text === input) return { text, redactions: [] }
+  const found = secretLabels.filter((label) => new RegExp(`${label.replace(' ', '[ _-]?')}["']?(?:\\s+(?:is|was|wordt))?\\s*[:=]?\\s*["']?\\[redacted\\]`, 'i').test(text))
+  return { text, redactions: found.length ? found : ['secret value'] }
 }
 
 export function buildAssistantPromptContext(data: LocalFirstData, workspaceId: string, options: AssistantContextOptions, now = new Date().toISOString()): AssistantPromptContext {
@@ -88,7 +70,7 @@ export function buildAssistantPromptContext(data: LocalFirstData, workspaceId: s
 
   const captures = (options.includeCaptureId
     ? data.captureNotes.filter((note) => note.id === options.includeCaptureId)
-    : data.captureNotes.filter((note) => note.workspaceId === workspaceId && !note.archivedAt && note.status !== 'processed' && note.status !== 'dismissed').slice(0, 5))
+    : openCaptures(data.captureNotes).filter((note) => note.workspaceId === workspaceId).slice(0, 5))
     .filter((note) => note.workspaceId === workspaceId && !note.archivedAt)
 
   const redactions: string[] = []
@@ -140,7 +122,7 @@ export function buildAssistantPromptContext(data: LocalFirstData, workspaceId: s
       captures: captures.map((note) => ({
         id: note.id,
         workspaceId: note.workspaceId,
-        title: redact(note.title || captureTitle(note)),
+        title: redact(captureTitle(note)),
         rawText: redact(note.rawText),
         status: redact(note.status),
       })),
@@ -155,7 +137,7 @@ export function buildAssistantWorkspaceSummary(data: LocalFirstData, workspaceId
 
   const health = buildWorkspaceHealthReport(data, workspaceId, {}, now)
   const missing = buildMissingInformation(data, workspaceId)
-  const captures = data.captureNotes.filter((note) => note.workspaceId === workspaceId && !note.archivedAt && note.status !== 'processed' && note.status !== 'dismissed')
+  const captures = openCaptures(data.captureNotes).filter((note) => note.workspaceId === workspaceId)
   return {
     workspaceId,
     workspaceName: workspace.name,
@@ -166,88 +148,55 @@ export function buildAssistantWorkspaceSummary(data: LocalFirstData, workspaceId
       knownIssues: byWorkspace(data.knownIssues, workspaceId).length,
       captures: captures.length,
       missingInfo: missing.length,
-      reviewActions: health.sections.find((section) => section.id === 'review')?.summary.match(/\d+/)?.[0]
-        ? Number(health.sections.find((section) => section.id === 'review')?.summary.match(/\d+/)?.[0])
-        : 0,
+      reviewActions: health.sections.find((section) => section.id === 'review')?.count ?? 0,
     },
     nextActions: health.topActions.map((action) => redactAssistantText(action).text),
+    score: health.score,
   }
 }
 
+/** A draft made by fixed rules from the records of one workspace; no model or provider is involved. */
 export function buildAssistantDraft(data: LocalFirstData, workspaceId: string, options: AssistantContextOptions, now = new Date().toISOString()): AssistantDraft {
-  const context = buildAssistantPromptContext(data, workspaceId, options, now)
-  const capture = context.records.captures[0]
-  if (options.task === 'capture_to_known_issue' && capture) {
-    return {
-      mode: 'local deterministic draft',
-      task: options.task,
-      title: `Known issue draft - ${capture.title}`,
-      markdown: [
-        '# Local assistant draft',
-        '',
-        'Mode: local deterministic draft',
-        `Workspace: ${context.workspace.name}`,
-        `Scope: ${context.scope}`,
-        'Provider: none',
-        'Human review required before saving.',
-        '',
-        '## Suggested known issue',
-        '',
-        `Title: ${capture.title}`,
-        '',
-        'Symptoms:',
-        `- ${capture.rawText}`,
-        '',
-        'Impact:',
-        '- Confirm business impact with support or the customer contact.',
-        '',
-        'Suggested action:',
-        '- Link the affected asset/service and document workaround, permanent fix and related procedures.',
-      ].join('\n'),
-      redactions: context.redactions,
-      nextAction: 'Review the draft, then create or update a known issue manually.',
-    }
-  }
-
+  const summary = buildAssistantWorkspaceSummary(data, workspaceId, now)
+  const scoped = scopeWorkspaceData(data, workspaceId)
+  const tone = options.tone ?? 'internal'
+  const input: DraftInput = { data: scoped, workspaceId, workspaceName: summary.workspaceName, summary, tone }
+  const draft = buildTask(input, options)
+  // Text for people outside the team must be ready to send, so it carries no notes about the tool.
+  const isForOthers = usesTone(options.task) && tone !== 'internal' && tone !== 'handover'
+  const details = isForOthers ? [] : [
+    '# Local assistant draft',
+    '',
+    'Mode: local deterministic draft',
+    `Workspace: ${summary.workspaceName}`,
+    `Scope: ${summary.workspaceName} only`,
+    'Provider: none',
+    'Human review required before saving.',
+    '',
+  ]
+  const markdown = redactAssistantText([...details, ...draft.lines].join('\n'))
   return {
     mode: 'local deterministic draft',
     task: options.task,
-    title: `${labelForTask(options.task)} - ${context.workspace.name}`,
-    markdown: [
-      '# Local assistant draft',
-      '',
-      'Mode: local deterministic draft',
-      `Workspace: ${context.workspace.name}`,
-      `Scope: ${context.scope}`,
-      'Provider: none',
-      'Human review required before saving.',
-      '',
-      '## Summary',
-      '',
-      ...context.summary.nextActions.map((action) => `- ${action}`),
-      '',
-      '## Counts',
-      '',
-      `- Assets: ${context.summary.counts.assets}`,
-      `- Services: ${context.summary.counts.services}`,
-      `- Procedures: ${context.summary.counts.procedures}`,
-      `- Missing information: ${context.summary.counts.missingInfo}`,
-      `- Open captures: ${context.summary.counts.captures}`,
-    ].join('\n'),
-    redactions: context.redactions,
-    nextAction: 'Copy this local draft or open the related InfraBinder module to apply changes manually.',
+    title: redactAssistantText(draft.title).text,
+    markdown: markdown.text,
+    redactions: markdown.redactions,
+    nextAction: draft.nextAction,
   }
 }
 
-function labelForTask(task: AssistantTask) {
-  if (task === 'missing_field_suggestions') return 'Missing field suggestions'
-  if (task === 'workspace_health_summary') return 'Workspace health summary'
-  if (task === 'document_tone_rewrite') return 'Document tone rewrite outline'
-  if (task === 'procedure_improvement') return 'Procedure improvement suggestions'
-  if (task === 'import_note_classification') return 'Import note classification outline'
-  return 'Capture draft'
-}
+export const usesTone = (task: AssistantTask) => task === 'workspace_health_summary' || task === 'document_tone_rewrite'
 
-function captureTitle(note: Pick<CaptureNote, 'title' | 'rawText'>) {
-  return note.title?.trim() || note.rawText.split(/[.!?\n]/)[0]?.trim().slice(0, 80) || 'Captured note'
+function buildTask(input: DraftInput, options: AssistantContextOptions) {
+  switch (options.task) {
+    case 'workspace_health_summary': return healthDraft(input)
+    case 'missing_field_suggestions': return missingFieldsDraft(input)
+    case 'procedure_improvement': return procedureDraft(input)
+    case 'import_note_classification': return classificationDraft(input)
+    case 'document_tone_rewrite': return rewriteDraft(input, options.documentId)
+    case 'capture_to_known_issue': {
+      const notes = input.data.captureNotes.filter((note) => !note.archivedAt)
+      return knownIssueDraft(input, options.includeCaptureId ? notes.find((note) => note.id === options.includeCaptureId) : openCaptures(notes)[0])
+    }
+  }
 }

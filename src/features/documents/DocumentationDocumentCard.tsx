@@ -42,10 +42,10 @@ export function DocumentRecordCard({
 }) {
   const isStale = lifecycle.stale.some((item) => item.id === document.id)
   return (
-    <article className={`rounded-md border bg-[#f8f6fc] p-3 transition sm:p-4 ${selected ? 'border-[#4f46e5] shadow-[inset_3px_0_0_#4f46e5]' : 'border-[#dedce8] hover:border-[#c7c4d8]'}`}>
+    <article className={`rounded-md border bg-slate-50 p-3 transition sm:p-4 ${selected ? 'border-indigo-500' : 'border-slate-200 hover:border-slate-300'}`}>
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
         <div>
-          <button type="button" className="text-left font-semibold text-slate-950 hover:text-[#3525cd]" onClick={onSelect} aria-pressed={selected}>{document.title}</button>
+          <button type="button" className="text-left font-semibold text-slate-950 hover:text-indigo-600" onClick={onSelect} aria-pressed={selected}>{document.title}</button>
           <p className="mt-1 text-sm text-slate-600">{document.documentType} - {document.scopeType} - generated {formatDateTime(document.generatedAt)}</p>
         </div>
         <div className="flex flex-wrap gap-2">

@@ -23,9 +23,9 @@ export type NetworkPrimaryContentProps = {
   selected?: NetworkObject
   selectedIp?: IpAddressRecord
   recordListOpen: boolean
-  switchPortMatrix: ReturnType<typeof buildSwitchPortMatrix>
-  patchPanelMapping: ReturnType<typeof buildPatchPanelMapping>
-  rackLayout: ReturnType<typeof buildRackLayout>
+  switchPortMatrix: ReturnType<typeof buildSwitchPortMatrix> | null
+  patchPanelMapping: ReturnType<typeof buildPatchPanelMapping> | null
+  rackLayout: ReturnType<typeof buildRackLayout> | null
   onToggleRecordList: () => void
   onSelectNetworkObject: (id: string) => void
   onSelectIpRecord: (id: string) => void
@@ -39,7 +39,7 @@ export type NetworkPrimaryContentProps = {
   onEditRack: (rack: Rack) => void
   onArchiveRack: (rack: Rack) => void
   onDeleteRack: (rack: Rack) => void
-  onCreateRackUnit: () => void
+  onCreateRackUnit: (rackId: string) => void
   onEditRackUnit: (unit: RackUnit) => void
   onArchiveRackUnit: (unit: RackUnit) => void
   lifecycle: LifecycleHandlers<NetworkObject>

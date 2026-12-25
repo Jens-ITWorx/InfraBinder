@@ -1,5 +1,5 @@
 import { clickButton, expectVisibleText, hasHorizontalOverflow, isReachable, resolveBrowserExecutable } from './browserQaHelpers.mjs'
-import { createBrowserQaSession, openSeededInfraBinder, assertNoConsoleErrors, openMobileNavigationItem } from './browserQaScenarios.mjs'
+import { assertNoConsoleErrors, createBrowserQaSession, openMobileNavigationItem, openSeededInfraBinder, switchWorkspace } from './browserQaScenarios.mjs'
 
 const baseUrl = process.env.QA_BASE_URL ?? 'http://127.0.0.1:5174/'
 const executablePath = resolveBrowserExecutable()
@@ -11,16 +11,16 @@ try {
   await openSeededInfraBinder(page, baseUrl)
 
   await verifyWorkspaceCrud(page)
-  await page.locator('header select').selectOption('ws-acme')
+  await switchWorkspace(page, 'ws-acme')
   await verifyRackCrud(page)
 
-  await page.locator('header select').selectOption('ws-nova')
+  await switchWorkspace(page, 'ws-nova')
   await clickButton(page, 'Search')
   await page.getByPlaceholder('Search active workspace...').fill('QA Matrix Rack')
   await expectVisibleText(page, 'No Nova Accountancy results')
 
   const desktopOverflow = await hasHorizontalOverflow(page)
-  await page.locator('header select').selectOption('ws-acme')
+  await switchWorkspace(page, 'ws-acme')
   await page.setViewportSize({ width: 390, height: 844 })
   await openMobileNavigationItem(page, 'Archived Items', 'Archived Items')
   const mobileOverflow = await hasHorizontalOverflow(page)
@@ -139,7 +139,7 @@ async function verifyRackCrud(page) {
   await clickButton(page, 'Archived Items')
   await page.getByPlaceholder('Search archived items...').fill('QA Matrix Rack')
   await expectVisibleText(page, 'QA Matrix Rack')
-  const archivedRack = page.locator('article').filter({ hasText: 'QA Matrix Rack' }).first()
+  const archivedRack = page.locator('article').filter({ has: page.getByText('QA Matrix Rack', { exact: true }) }).first()
   await archivedRack.getByRole('button', { name: 'Restore item' }).click()
   await archivedRack.waitFor({ state: 'hidden', timeout: 10_000 })
   await clickButton(page, 'Network')

@@ -67,4 +67,25 @@ describe('tags and saved views', () => {
     expect(getPackFileNames(pack)).toContain('24_tags.md')
     expect(getPackFileNames(pack)).toContain('25_saved_views.md')
   })
+
+  it('keeps the tags of an IP record and drops those of another workspace', () => {
+    const seed = createSeedData()
+    const foreign = seed.tags.find((tag) => tag.workspaceId === 'ws-nova')!.id
+    const record = {
+      id: 'ip-tagged',
+      workspaceId: 'ws-acme',
+      ipAddress: '192.168.40.88',
+      status: 'used' as const,
+      subnetId: '',
+      linkedAssetId: '',
+      linkedNetworkObjectId: '',
+      linkedServiceIds: [],
+      notes: '',
+      tagIds: ['tag-acme-critical', foreign],
+      createdAt: seed.tags[0].createdAt,
+      updatedAt: seed.tags[0].updatedAt,
+    }
+
+    expect(createSeedData({ ipAddressRecords: [record] }).ipAddressRecords[0].tagIds).toEqual(['tag-acme-critical'])
+  })
 })

@@ -59,7 +59,10 @@ export interface SubnetUsageItem {
   name: string
   cidr: string
   vlanId?: number
+  /** Usable IPv4 hosts; 0 when unknown or IPv6, where a percentage means nothing. */
   capacity: number
+  /** Distinct documented addresses inside the range. */
+  documented: number
   used: number
   reserved: number
   available: number
@@ -90,7 +93,9 @@ export interface SwitchPortMatrixRow {
   portLabel: string
   status: NetworkObject['status']
   vlanId?: number
+  /** Empty when no cable to a patch port is documented. */
   patchPanelName: string
+  patchPortLabel: string
   locationNames: string[]
   assetNames: string[]
   notes: string
@@ -152,7 +157,7 @@ export interface RackMissingInformationItem {
   severity: 'critical' | 'important' | 'low'
   objectId: string
   objectName: string
-  objectType: 'Rack'
+  objectType: 'Asset'
   field: string
   impact: string
   suggestedAction: string
@@ -175,7 +180,7 @@ export type NetworkCsvImportType =
 
 export interface NetworkCsvImportPreviewRow {
   rowNumber: number
-  status: 'ready' | 'warning' | 'error'
+  status: 'ready' | 'warning' | 'skipped' | 'error'
   objectType: string
   name: string
   errors: string[]

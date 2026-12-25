@@ -22,7 +22,7 @@ export function ReportingInsightsPanel({
 }) {
   return (
     <SettingsSection title="Reporting & Insights" description={`Workspace-scoped Markdown reports for ${workspace.name}. No scanning, monitoring or external discovery.`}>
-      <div className="grid items-center gap-5 rounded-lg border border-[#dedce8] bg-[#f8f6fc] p-4 sm:grid-cols-[auto_minmax(0,1fr)]">
+      <div className="grid items-center gap-5 rounded-lg border border-slate-200 bg-slate-50 p-4 sm:grid-cols-[auto_minmax(0,1fr)]">
         <CircularMetric value={workspaceHealth.score} label="Workspace health" detail="Across 8 operational checks" tone={workspaceHealth.score >= 80 ? 'emerald' : workspaceHealth.score >= 60 ? 'amber' : 'rose'} size="md" />
         <MetricBarList items={workspaceHealth.sections.slice(0, 5).map((section) => ({ label: section.label, value: section.score, tone: section.score >= 80 ? 'emerald' : section.score >= 60 ? 'amber' : 'rose' }))} compact />
       </div>

@@ -1,6 +1,7 @@
 import { AlertTriangle, RefreshCcw } from 'lucide-react'
 import type { EntityConfirmConfig } from '../../lib/confirmActions'
-import { AppDialogActions, AppDialogFrame, AppDialogHeader } from './AppDialogSections'
+import { AppDialogActions, AppDialogHeader } from './AppDialogSections'
+import { ModalFrame } from './ModalFrame'
 
 export type ConfirmDialogState = EntityConfirmConfig & {
   onConfirm: () => void
@@ -24,7 +25,7 @@ export function ConfirmDialog({ config, onCancel, onConfirm }: { config: Confirm
       }
 
   return (
-    <AppDialogFrame labelledBy="app-confirm-title" testId="app-confirm-dialog">
+    <ModalFrame labelledBy="app-confirm-title" testId="app-confirm-dialog" onCancel={onCancel}>
       <AppDialogHeader
         icon={<AlertTriangle size={18} />}
         iconClassName={tone.icon}
@@ -45,7 +46,7 @@ export function ConfirmDialog({ config, onCancel, onConfirm }: { config: Confirm
         onCancel={onCancel}
         onConfirm={onConfirm}
       />
-    </AppDialogFrame>
+    </ModalFrame>
   )
 }
 
@@ -62,13 +63,13 @@ export function SampleRestoreDialog({
 }) {
   const restoring = state === 'restoring'
   return (
-    <AppDialogFrame labelledBy="reset-demo-title" testId="reset-demo-dialog">
+    <ModalFrame labelledBy="reset-demo-title" testId="reset-demo-dialog" onCancel={restoring ? undefined : onCancel}>
       <AppDialogHeader
         icon={<RefreshCcw size={18} />}
         iconClassName="bg-amber-50 text-amber-700"
         titleId="reset-demo-title"
         title="Restore sample data?"
-        message="Restore the bundled fictitious InfraBinder sample data. Local edits, temporary capture state and imported data will be replaced."
+        message="Restore the bundled fictitious InfraBinder sample data. It replaces every workspace in this browser, your own included. A rollback copy is kept under Settings."
       />
 
       <div className="mt-4 rounded-lg border border-blue-100 bg-blue-50 p-3 text-sm leading-6 text-blue-950">
@@ -96,6 +97,6 @@ export function SampleRestoreDialog({
         onCancel={onCancel}
         onConfirm={onConfirm}
       />
-    </AppDialogFrame>
+    </ModalFrame>
   )
 }

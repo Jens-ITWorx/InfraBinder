@@ -3,6 +3,7 @@ import { buildNetworkCsvImportPreview } from '../../lib/networkCsvImport'
 import type { NetworkCsvImportType } from '../../lib/networkTypes'
 import { csvExample } from './NetworkCsvImportExamples'
 import { NetworkCsvPreview } from './NetworkCsvImportPreview'
+import { allowSameFileAgain } from '../../lib/browserFiles'
 
 const importTypes: [NetworkCsvImportType, string][] = [
   ['vlans', 'VLANs'],
@@ -52,7 +53,7 @@ export function NetworkCsvImportControls({
         Load CSV file
         <input
           data-testid="network-csv-file-input"
-          type="file"
+          type="file" onClick={allowSameFileAgain}
           accept=".csv,text/csv,text/plain"
           className="sr-only"
           onChange={(event) => void loadFile(event.target.files?.[0])}

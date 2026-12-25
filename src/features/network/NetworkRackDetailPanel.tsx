@@ -14,6 +14,7 @@ import {
   Section,
 } from '../../components/objectDetail/ObjectDetailPrimitives'
 import type { AttachmentHandlers, LifecycleHandlers } from '../../types/viewContracts'
+import { tagNames } from '../../lib/tags'
 import { entityActivity } from '../shared/viewHelpers'
 import { RackUnitGrid } from './NetworkRackUnitGrid'
 
@@ -37,7 +38,7 @@ export function NetworkRackDetailPanel({
   data: LocalFirstData
   selectedRack: Rack
   layout: ReturnType<typeof buildRackLayout>
-  onCreateRackUnit: () => void
+  onCreateRackUnit: (rackId: string) => void
   onEditRack: (rack: Rack) => void
   onArchiveRack: (rack: Rack) => void
   onDeleteRack: (rack: Rack) => void
@@ -47,7 +48,8 @@ export function NetworkRackDetailPanel({
   attachmentHandlers: AttachmentHandlers
 }) {
   const selectedUnits = layout.units.filter((unit) => unit.rackId === selectedRack.id)
-  const unitMap = new Map(selectedUnits.map((unit) => [unit.unit, unit]))
+  const unitMap = new Map<number, typeof selectedUnits>()
+  selectedUnits.forEach((unit) => unitMap.set(unit.unit, [...(unitMap.get(unit.unit) ?? []), unit]))
   const visualUnits = Array.from({ length: selectedRack.heightU }, (_, index) => selectedRack.heightU - index)
 
   return (
@@ -60,7 +62,7 @@ export function NetworkRackDetailPanel({
         'Mark as needs review': () => lifecycle.onMarkNeedsReview(selectedRack),
         'Set review interval': () => lifecycle.onSetReviewInterval(selectedRack),
         'Clear review date': () => lifecycle.onClearReviewDate(selectedRack),
-        'Add unit': onCreateRackUnit,
+        'Add unit': () => onCreateRackUnit(selectedRack.id),
         Edit: () => onEditRack(selectedRack),
         Archive: () => onArchiveRack(selectedRack),
         Delete: () => onDeleteRack(selectedRack),
@@ -73,6 +75,7 @@ export function NetworkRackDetailPanel({
         ['Location', getLocationName(data, selectedRack.locationId)],
         ['Height', `${selectedRack.heightU}U`],
         ['Assigned units', String(selectedUnits.length)],
+        ['Tags', tagNames(data, selectedRack)],
       ]} />
       <RackUnitGrid visualUnits={visualUnits} unitMap={unitMap} onEditRackUnit={onEditRackUnit} onArchiveRackUnit={onArchiveRackUnit} />
       <Section title="Rack position gaps">

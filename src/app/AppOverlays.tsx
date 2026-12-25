@@ -1,8 +1,9 @@
+import { useState } from 'react'
 import { QuickCaptureModal } from '../features/capture/QuickCaptureModal'
 import type { buildCaptureActions } from '../features/capture/captureActions'
 import { EntityEditorModal } from '../features/editor/EntityEditorModal'
 import type { buildEditorActions } from '../features/editor/editorActions'
-import type { EditorSaveHandlers } from '../features/editor/editorModalTypes'
+import type { EditorSaveHandlers, EntityEditorModalProps } from '../features/editor/editorModalTypes'
 import type { buildSystemActions } from './systemActions'
 import {
   ConfirmDialog,
@@ -34,7 +35,6 @@ type AppOverlaysProps = {
   onCancelConfirm: () => void
   onApplyConfirm: () => void
   editor: EditorState | null
-  setEditor: (editor: EditorState | null) => void
   editorActions: EditorActions
 }
 
@@ -53,7 +53,6 @@ export function AppOverlays({
   onCancelConfirm,
   onApplyConfirm,
   editor,
-  setEditor,
   editorActions,
 }: AppOverlaysProps) {
   const editorSaveHandlers = {
@@ -81,10 +80,13 @@ export function AppOverlays({
           workspace={activeWorkspace}
           data={state}
           onClose={() => setQuickCaptureOpen(false)}
-          onSave={(note) => {
-            captureActions.addCaptureNote(note)
-            setQuickCaptureOpen(false)
-            setView('capture-inbox')
+          onSave={async (note) => {
+            const result = await captureActions.addCaptureNote(note)
+            if (result.saved) {
+              setQuickCaptureOpen(false)
+              setView('capture-inbox')
+            }
+            return result
           }}
         />
       )}
@@ -103,15 +105,23 @@ export function AppOverlays({
       )}
 
       {editor && (
-        <EntityEditorModal
+        <OpenEditor
+          key={`${editor.type}-${editor.mode}-${editor.item?.id ?? ''}`}
           editor={editor}
           workspace={activeWorkspace}
           data={state}
           scoped={scoped}
-          onClose={() => setEditor(null)}
+          onClose={editorActions.closeEditor}
           {...editorSaveHandlers}
         />
       )}
     </>
   )
+}
+
+/** An editor belongs to the workspace it was opened in, also when another tab removes that workspace meanwhile. */
+function OpenEditor(props: EntityEditorModalProps) {
+  const [opened] = useState(props)
+  const { workspace, scoped } = props.workspace.id === opened.workspace.id ? props : opened
+  return <EntityEditorModal {...props} workspace={workspace} scoped={scoped} />
 }

@@ -1,14 +1,15 @@
+import { createPreImportSnapshot } from '../lib/importSnapshots'
 import { appendAuditEvent } from '../lib/lifecycle'
+import { createDemoSeedData } from '../lib/repository'
+import { forgetSyncBases } from '../lib/syncBase'
 import { updateReviewDefault, type ReviewDefaultKey } from '../lib/settings'
 import { buildSystemImportActions } from './systemImportActions'
 import type { SystemActionOptions } from './systemActionTypes'
 
 export function buildSystemActions({
   state,
-  repository,
   appSettings,
-  setState,
-  setSaveStatus,
+  setTransientStatus,
   setActiveWorkspaceId,
   setView,
   setMobileMenuOpen,
@@ -18,18 +19,18 @@ export function buildSystemActions({
   setSampleRestoreState,
   setSampleRestoreError,
   requestConfirm,
-  patchSettings,
   persistSettings,
+  persistImportSnapshots,
   persistState,
 }: SystemActionOptions) {
   const importActions = buildSystemImportActions({
     state,
     appSettings,
-    setSaveStatus,
+    setTransientStatus,
     setActiveWorkspaceId,
     setView,
     requestConfirm,
-    persistSettings,
+    persistImportSnapshots,
     persistState,
   })
 
@@ -41,55 +42,49 @@ export function buildSystemActions({
 
   const cancelSampleRestore = () => {
     setSampleRestoreState('cancelled')
-    setSaveStatus('Sample restore cancelled')
-    window.setTimeout(() => {
-      setSampleRestoreState('idle')
-      setSaveStatus('')
-    }, 4000)
+    setTransientStatus('Sample restore cancelled', 4000)
+    window.setTimeout(() => setSampleRestoreState('idle'), 4000)
   }
 
   const confirmSampleRestore = async () => {
     setSampleRestoreState('restoring')
     setSampleRestoreError('')
-    setSaveStatus('Restoring sample data...')
+    setTransientStatus('Restoring sample data...', 'stay')
     setQuickCaptureOpen(false)
     setEditor(null)
     setCaptureConversion(null)
     setMobileMenuOpen(false)
     try {
-      const seed = await repository.restoreSampleData()
-      const next = {
+      const seed = createDemoSeedData()
+      const workspaceId = seed.workspaces[0].id
+      await persistImportSnapshots((stored) => createPreImportSnapshot(stored, state, 'sample-restore'))
+      await forgetSyncBases([...state.workspaces, ...seed.workspaces].map((workspace) => workspace.id))
+      const saved = await persistState({
         ...seed,
-        auditEvents: appendAuditEvent(seed.auditEvents ?? [], {
-          workspaceId: 'ws-acme',
+        auditEvents: appendAuditEvent(seed.auditEvents, {
+          workspaceId,
           entityType: 'Workspace',
-          entityId: 'ws-acme',
+          entityId: workspaceId,
           action: 'reset',
           summary: 'Sample data restored to stable fictitious seed',
         }),
-      }
-      setState(next)
-      await repository.saveAllData(next)
-      patchSettings({ lastSavedAt: new Date().toISOString() })
-      setActiveWorkspaceId('ws-acme')
+      }, 'Sample data restored.')
+      if (!saved) throw new Error('The browser refused to store the sample data.')
+      setActiveWorkspaceId(workspaceId)
       setView('workspaces')
-      setSaveStatus('Sample data restored.')
+      setTransientStatus('Sample data restored.', 2200)
       setSampleRestoreState('success')
-      window.setTimeout(() => {
-        setSampleRestoreState('idle')
-        setSaveStatus('')
-      }, 2200)
+      window.setTimeout(() => setSampleRestoreState('idle'), 2200)
     } catch (error) {
       setSampleRestoreError(error instanceof Error ? error.message : 'Sample restore failed')
-      setSaveStatus('Sample restore failed')
+      setTransientStatus('Sample restore failed', 'stay')
       setSampleRestoreState('error')
     }
   }
 
   const saveReviewDefault = (key: ReviewDefaultKey, days: number) => {
     persistSettings(updateReviewDefault(appSettings, key, days))
-    setSaveStatus('Review defaults saved locally')
-    window.setTimeout(() => setSaveStatus(''), 1800)
+    setTransientStatus('Review defaults saved locally')
   }
 
   const saveBackupReminderDays = (days: number) => {
@@ -97,8 +92,7 @@ export function buildSystemActions({
       ...appSettings,
       backupReminderDays: Math.max(1, Math.round(days)),
     })
-    setSaveStatus('Backup reminder saved locally')
-    window.setTimeout(() => setSaveStatus(''), 1800)
+    setTransientStatus('Backup reminder saved locally')
   }
 
   const markQaEvidenceGenerated = () => {
@@ -106,8 +100,7 @@ export function buildSystemActions({
       ...appSettings,
       lastQaEvidenceAt: new Date().toISOString(),
     })
-    setSaveStatus('QA evidence report generated')
-    window.setTimeout(() => setSaveStatus(''), 1800)
+    setTransientStatus('QA evidence report generated')
   }
 
   return {

@@ -1,5 +1,5 @@
 import type { ImportPlan, ImportPreview, ImportReport } from '../../lib/importExport'
-import { importModeLabel } from './importMode'
+import { importModeDescription, importModeLabel, importModes, isWorkspaceMode } from './importMode'
 
 export function ImportModePanel({
   pending,
@@ -10,20 +10,16 @@ export function ImportModePanel({
   selectedWorkspaceId: string
   onChange: (patch: Partial<{ mode: ImportPlan['mode']; workspaceId?: string }>) => void
 }) {
+  const secrets = pending.preview.secretLocations.length
   return (
     <div className="rounded-lg border border-slate-200 bg-white p-3">
       <label className="block">
         <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-500">Import mode</span>
         <select data-testid="import-mode-select" className="input" value={pending.mode} onChange={(event) => onChange({ mode: event.target.value as ImportPlan['mode'] })}>
-          <option value="merge-new">Merge new records only</option>
-          <option value="skip-conflicts">Skip conflicts</option>
-          <option value="merge-overwrite">Merge and overwrite conflicts</option>
-          <option value="single-workspace">Import single workspace</option>
-          <option value="import-as-new-workspace">Import as new workspace</option>
-          <option value="replace">Replace all local data</option>
+          {importModes.map((mode) => <option key={mode} value={mode}>{importModeLabel(mode)}</option>)}
         </select>
       </label>
-      {(pending.mode === 'single-workspace' || pending.mode === 'import-as-new-workspace') && (
+      {isWorkspaceMode(pending.mode) && (
         <label className="mt-3 block">
           <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-500">Workspace</span>
           <select data-testid="import-workspace-select" className="input" value={selectedWorkspaceId} onChange={(event) => onChange({ workspaceId: event.target.value })}>
@@ -31,10 +27,10 @@ export function ImportModePanel({
           </select>
         </label>
       )}
-      <div className="mt-3 rounded-lg border border-emerald-100 bg-emerald-50 p-2 text-xs font-medium text-emerald-800">No-secrets scan: {pending.preview.noSecrets.status}</div>
-      <div className="mt-2 rounded-lg border border-slate-200 bg-slate-50 p-2 text-xs leading-5 text-slate-600">
-        Merge new and skip-conflicts never overwrite local records. Overwrite mode is explicit and should only be used after reviewing conflicts.
-      </div>
+      <p className="mt-3 rounded-lg border border-slate-200 bg-slate-50 p-2 text-xs leading-5 text-slate-700">{importModeDescription(pending.mode)}</p>
+      <p className={`mt-2 rounded-lg border p-2 text-xs leading-5 ${secrets ? 'border-amber-200 bg-amber-50 text-amber-900' : 'border-emerald-100 bg-emerald-50 text-emerald-800'}`}>
+        {secrets ? `Secret check: ${secrets} record${secrets === 1 ? '' : 's'} may contain a password or key. See the warnings.` : 'Secret check: nothing found'}
+      </p>
     </div>
   )
 }

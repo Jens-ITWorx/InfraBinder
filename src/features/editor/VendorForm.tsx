@@ -3,14 +3,15 @@ import type { ScopedWorkspaceData } from '../../types/appContracts'
 import type { Vendor, Workspace } from '../../types'
 import type { LocalFirstData } from '../../types/dataContracts'
 import { RelationSelector, SelectInput, TextAreaInput, TextInput } from '../../components/forms/FormControls'
-import { hasValidationErrors, validateVendorDraft, type FormValidationResult } from '../../lib/forms'
+import { mayStore, validateVendorDraft, type FormValidationResult } from '../../lib/forms'
 import { contractTypeLabel, vendorTypeLabel, vendorTypeOptions } from '../../lib/vendors'
+import { newRecordId } from '../../lib/recordIds'
 import { FormShell } from './EditorFormShell'
 
 export function VendorForm({ mode, item, workspace, data, scoped, onClose, onSave }: { mode: 'create' | 'edit'; item?: Vendor; workspace: Workspace; data: LocalFirstData; scoped: ScopedWorkspaceData; onClose: () => void; onSave: (vendor: Vendor) => void }) {
   const now = new Date().toISOString()
   const [draft, setDraft] = useState<Vendor>(() => item ?? {
-    id: `vendor-${workspace.id}-${Date.now()}`,
+    id: newRecordId('vendor', workspace.id),
     workspaceId: workspace.id,
     name: '',
     vendorType: 'service_provider',
@@ -40,8 +41,7 @@ export function VendorForm({ mode, item, workspace, data, scoped, onClose, onSav
   const submit = () => {
     const result = validateVendorDraft(draft, data, workspace.id)
     setValidation(result)
-    if (hasValidationErrors(result)) return
-    if (Object.keys(result.warnings).length && JSON.stringify(validation?.warnings ?? {}) !== JSON.stringify(result.warnings)) return
+    if (!mayStore(result, validation)) return
     onSave({ ...draft, ...result.value, updatedAt: new Date().toISOString() } as Vendor)
   }
   return (

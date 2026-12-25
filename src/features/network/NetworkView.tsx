@@ -32,7 +32,7 @@ type NetworkViewProps = {
   onEditRack: (rack: Rack) => void
   onArchiveRack: (rack: Rack) => void
   onDeleteRack: (rack: Rack) => void
-  onCreateRackUnit: () => void
+  onCreateRackUnit: (rackId: string) => void
   onEditRackUnit: (unit: RackUnit) => void
   onArchiveRackUnit: (unit: RackUnit) => void
   onImportCsv: (importType: NetworkCsvImportType, csv: string) => { importedCount: number; skippedCount: number; warningCount: number }
@@ -110,7 +110,7 @@ function WorkspaceNetworkView({
         }
       />
       <NetworkTabBar tabs={networkTabs} activeTab={networkView.activeTab} onChange={networkView.setActiveTab} />
-      {networkView.activeTab === 'overview' && (
+      {networkView.overview && networkView.usage && (
         <>
           <NetworkOverviewStats overview={networkView.overview} rackCount={racks.length} />
           <NetworkUsagePanel workspaceName={workspace.name} usage={networkView.usage} ipAddressRecords={ipAddressRecords} />

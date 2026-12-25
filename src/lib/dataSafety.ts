@@ -54,7 +54,7 @@ export function buildDataSafetyStatus(
   storageEstimate?: BrowserStorageEstimate | null,
 ): DataSafetyStatus {
   return {
-    backup: buildBackupStatus(data.auditEvents ?? [], settings, now),
+    backup: buildBackupStatus(data.auditEvents ?? [], settings, now, data.workspaces.length),
     storage: buildStorageHealth(storageEstimate),
     counts: countDataSafetyObjects(data),
   }
@@ -127,7 +127,14 @@ export function storageEstimateLabel(estimate?: BrowserStorageEstimate | null) {
   return `${formatBytes(estimate.usage)} used${estimate.quota ? ` of ${formatBytes(estimate.quota)}` : ''}`
 }
 
-function buildBackupStatus(events: AuditEvent[], settings: AppSettings, now: string): DataSafetyBackupStatus {
+/** A report restores nothing, and the export of one workspace covers the store only when it is the only one. */
+export function isFullBackup(summary: string, workspaceCount: number) {
+  return /all-(?:workspaces|data) (?:json )?(?:export|backup)/i.test(summary)
+    || (workspaceCount === 1 && /workspace json export/i.test(summary))
+}
+
+function buildBackupStatus(allEvents: AuditEvent[], settings: AppSettings, now: string, workspaceCount: number): DataSafetyBackupStatus {
+  const events = allEvents.filter((event) => event.action !== 'export' || isFullBackup(event.summary, workspaceCount))
   const lastExport = newestEvent(events, 'export')?.timestamp ?? settings.lastBackupAt
   const lastImport = newestEvent(events, 'import')?.timestamp
 

@@ -1,30 +1,47 @@
+import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { backupStore, restoreStoreFromBackup, storageHealth, verifyDatabaseFile } from './data/store.ts'
+import { parseArgs } from 'node:util'
+import { DATABASE_PATH } from './data/database.ts'
+import { backupStore, restoreStoreFromBackup, storageHealth, unbindEntraIdentity, verifyDatabaseFile } from './data/store.ts'
 
-const [command, pathArgument] = process.argv.slice(2)
+const USAGE = `Usage: node --import tsx src/cli.ts <command>
+  health                      check the gateway database
+  backup <destination>        write a verified snapshot
+  verify <path>               check a snapshot
+  restore <path> [--create]   replace the gateway database; --create allows a location without one
+  entra-unbind <email>        let a recreated Microsoft account use this address again
+STATE_DIR selects the gateway state directory.`
+
+function print(value: Record<string, unknown>): void {
+  process.stdout.write(`${JSON.stringify(value, null, 2)}\n`)
+}
+
+function requireDatabase(): void {
+  if (!existsSync(DATABASE_PATH)) throw new Error(`There is no gateway database at ${DATABASE_PATH}. Set STATE_DIR to the gateway state directory.`)
+}
 
 async function main(): Promise<void> {
+  const { values, positionals: [command, argument, ...rest] } = parseArgs({ allowPositionals: true, options: { create: { type: 'boolean', default: false } } })
+  if (rest.length || (values.create && command !== 'restore')) throw new Error(USAGE)
+  if (command !== 'verify' && !process.env.STATE_DIR?.trim()) process.stderr.write(`STATE_DIR is not set; using ${DATABASE_PATH}\n`)
+
   if (command === 'health') {
-    process.stdout.write(`${JSON.stringify(storageHealth(), null, 2)}\n`)
-    return
+    requireDatabase()
+    return print(storageHealth())
   }
-  if (!pathArgument) throw new Error(`Usage: npm run storage:${command ?? '<backup|verify|restore>'} -- <path>`)
-  const path = resolve(pathArgument)
-  if (command === 'backup') {
-    process.stdout.write(`${JSON.stringify(await backupStore(path), null, 2)}\n`)
-    return
-  }
+  if (!argument) throw new Error(USAGE)
+  if (command === 'backup') return print(await backupStore(argument))
   if (command === 'verify') {
+    const path = resolve(argument)
     verifyDatabaseFile(path)
-    process.stdout.write(`${JSON.stringify({ valid: true, path }, null, 2)}\n`)
-    return
+    return print({ valid: true, path })
   }
-  if (command === 'restore') {
-    restoreStoreFromBackup(path)
-    process.stdout.write(`${JSON.stringify({ restored: true, path }, null, 2)}\n`)
-    return
+  if (command === 'restore') return print({ restored: true, path: resolve(argument), ...restoreStoreFromBackup(argument, { create: values.create }) })
+  if (command === 'entra-unbind') {
+    requireDatabase()
+    return print({ email: argument, unbound: unbindEntraIdentity(argument), database: DATABASE_PATH })
   }
-  throw new Error(`Unknown storage command: ${command ?? '<missing>'}`)
+  throw new Error(USAGE)
 }
 
 main().catch((error) => {

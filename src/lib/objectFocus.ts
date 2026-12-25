@@ -9,8 +9,6 @@ export type ObjectFocus = {
 export type VendorFocusTab = 'vendors' | 'licenses' | 'contracts'
 export type NetworkFocusTab =
   | 'vlans'
-  | 'switch-matrix'
-  | 'patch-panels'
   | 'racks'
   | 'switches'
   | 'wifi'
@@ -43,13 +41,19 @@ export function networkTabForFocus(data: LocalFirstData, workspaceId: string, fo
   const networkObject = data.networkObjects.find((item) => item.id === focus.objectId && item.workspaceId === workspaceId && !item.archivedAt)
   if (!networkObject) return null
   if (['vlan', 'subnet', 'dhcp_scope'].includes(networkObject.networkType)) return 'vlans'
-  if (networkObject.networkType === 'switch_port') return 'switch-matrix'
-  if (['patch_panel', 'patch_port'].includes(networkObject.networkType)) return 'patch-panels'
-  if (['switch'].includes(networkObject.networkType)) return 'switches'
+  // The port matrix and the patch panel table show no single record, the switches tab does.
+  if (['switch', 'switch_port', 'patch_panel', 'patch_port'].includes(networkObject.networkType)) return 'switches'
   if (['access_point', 'ssid'].includes(networkObject.networkType)) return 'wifi'
   if (['firewall', 'internet_line'].includes(networkObject.networkType)) return 'firewalls'
   if (['dns_zone'].includes(networkObject.networkType)) return 'dnsdhcp'
   return 'overview'
+}
+
+/** A focus steers a view once; saving a record afterwards must not pull the user back to it. */
+export function takeFocus<T>(applied: { current: T | undefined }, focus: T | undefined, found: boolean) {
+  if (!focus || !found || applied.current === focus) return false
+  applied.current = focus
+  return true
 }
 
 function focusCollection(data: LocalFirstData, focus: ObjectFocus): Array<{ id: string; workspaceId?: string; archivedAt?: string }> {

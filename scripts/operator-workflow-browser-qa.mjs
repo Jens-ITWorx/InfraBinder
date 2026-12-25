@@ -1,5 +1,5 @@
 import { clickButton, downloadFromButton, expectVisibleText, hasHorizontalOverflow, isReachable, resolveBrowserExecutable } from './browserQaHelpers.mjs'
-import { createBrowserQaSession, openSeededInfraBinder, assertNoConsoleErrors, setImportText, openCommandPaletteItem, openPrimaryWorkspace, openMobileNavigationItem } from './browserQaScenarios.mjs'
+import { assertNoConsoleErrors, createBrowserQaSession, openCommandPaletteItem, openMobileNavigationItem, openPrimaryWorkspace, openSeededInfraBinder, setImportText, switchWorkspace } from './browserQaScenarios.mjs'
 import { unzipSync, strFromU8 } from 'fflate'
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -21,7 +21,7 @@ try {
   await openSeededInfraBinder(page, baseUrl)
 
   await openPrimaryWorkspace(page)
-  await page.locator('header select').selectOption('ws-acme')
+  await switchWorkspace(page, 'ws-acme')
 
   await openCommandPaletteItem(page, 'LP-MAG-02', 'command-palette-item-object-Asset-ast-acme-lpmag02')
   await expectVisibleText(page, 'LP-MAG-02')
@@ -79,7 +79,7 @@ try {
   await page.getByTestId('import-confirm-cancel').click()
   await page.getByTestId('import-confirm-dialog').waitFor({ state: 'hidden', timeout: 10_000 })
 
-  await page.locator('header select').selectOption('ws-nova')
+  await switchWorkspace(page, 'ws-nova')
   await clickButton(page, 'Search')
   await page.getByPlaceholder('Search active workspace...').fill('operator-evidence')
   await expectVisibleText(page, 'No Nova Accountancy results')

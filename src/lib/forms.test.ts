@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { createSeedData } from './repositorySeed'
 import {
   filterWorkspaceRelationIds,
+  mayStore,
   validateAssetDraft,
   validateKnownIssueDraft,
   validateContractDraft,
@@ -19,7 +20,7 @@ describe('production form helpers', () => {
   const data = createSeedData()
 
   it('validates required workspace names and secret guardrails', () => {
-    const result = validateWorkspaceDraft({ name: '', description: 'contains api token' })
+    const result = validateWorkspaceDraft({ name: '', description: 'api token: 8f3kd92mfk20' })
 
     expect(result.errors.name).toContain('required')
     expect(result.errors.description).toContain('secret')
@@ -43,7 +44,7 @@ describe('production form helpers', () => {
       'ws-acme',
     )
 
-    expect(result.errors.ipAddress).toContain('valid IPv4')
+    expect(result.errors.ipAddress).toContain('valid IP address')
     expect(result.warnings.assetTag).toContain('already exists')
     expect(result.warnings.serialNumber).toContain('already exists')
     expect(result.value.serviceIds).toEqual(['srv-acme-print'])
@@ -74,12 +75,12 @@ describe('production form helpers', () => {
 
   it('validates service and procedure duplicates plus forbidden free text', () => {
     const service = validateServiceDraft(
-      { id: 'new-service', workspaceId: 'ws-acme', name: 'Printing', notes: 'secret escalation phrase' },
+      { id: 'new-service', workspaceId: 'ws-acme', name: 'Printing', notes: 'secret = Welkom123!' },
       data,
       'ws-acme',
     )
     const procedure = validateProcedureDraft(
-      { id: 'new-procedure', workspaceId: 'ws-acme', title: 'Label Printer Reset', steps: ['Find password in notes'] },
+      { id: 'new-procedure', workspaceId: 'ws-acme', title: 'Label Printer Reset', steps: ['Log in with pw: Welkom123!'] },
       data,
       'ws-acme',
     )
@@ -98,7 +99,7 @@ describe('production form helpers', () => {
         title: 'Structured procedure',
         structuredSteps: [
           { id: 'step-1', type: 'check', text: 'Confirm service owner is available' },
-          { id: 'step-2', type: 'command', text: 'Restart-Service Spooler', notes: 'Do not paste api key values here' },
+          { id: 'step-2', type: 'command', text: 'Restart-Service Spooler', notes: 'api key: sk_' + 'live_8f3kd92mfk20' },
         ],
       },
       data,
@@ -141,7 +142,7 @@ describe('production form helpers', () => {
         type: 'Warehouse',
         address: 'Industrieweg 1',
         primaryContact: 'operations@acme.test',
-        notes: 'contains private key phrase',
+        notes: `private key: ${'b3BlbnNzaC1r' + 'ZXktdjEAAAAA2'}`,
         assetIds: ['ast-acme-lpmag02', 'ast-nova-lap204'],
         serviceIds: ['srv-acme-print', 'srv-nova-vpn'],
       },
@@ -198,7 +199,7 @@ describe('production form helpers', () => {
         website: 'not-a-url',
         supportUrl: 'https://support.zebra.example',
         supportEmail: 'support-at-zebra',
-        notes: 'contains api key phrase',
+        notes: 'api key: sk_' + 'live_8f3kd92mfk20',
         linkedAssetIds: ['ast-acme-lpmag02', 'ast-nova-lap204'],
         linkedServiceIds: ['srv-acme-print', 'srv-nova-vpn'],
         linkedContractIds: ['contract-acme-zebra-support', 'contract-nova-m365'],
@@ -230,7 +231,7 @@ describe('production form helpers', () => {
         linkedAssetIds: ['ast-acme-lpmag02', 'ast-nova-lap204'],
         linkedServiceIds: ['srv-acme-print', 'srv-nova-vpn'],
         portalUrl: 'ftp://legacy.portal',
-        licenseLocation: 'license key pasted here',
+        licenseLocation: `license key: ${'X7K2P-9QMRT' + '-4HJ8W-LL3ZV'}`,
       },
       data,
       'ws-acme',
@@ -277,7 +278,7 @@ describe('production form helpers', () => {
         documentAttachmentIds: ['att-acme-contract', 'att-nova-contract'],
         linkedAssetIds: ['ast-acme-lpmag02', 'ast-nova-lap204'],
         linkedServiceIds: ['srv-acme-print', 'srv-nova-vpn'],
-        contactNotes: 'do not store password here',
+        contactNotes: 'portal password: Welkom123!',
       },
       withAttachment,
       'ws-acme',
@@ -376,7 +377,7 @@ describe('production form helpers', () => {
         escalationContactName: 'Warehouse contract desk',
         escalationContactEmail: 'not-an-email',
         escalationContactPhone: '+32 14 00 00 20',
-        escalationInstructions: 'Use the customer reference only; no password values.',
+        escalationInstructions: 'Log in with password Welkom123!',
       } as any,
       data,
       'ws-acme',
@@ -401,5 +402,34 @@ describe('production form helpers', () => {
     expect(contract.errors.escalationInstructions).toContain('secret')
     expect(service.value.escalationOwner).toBe('Operations lead')
     expect(service.value.escalationEmail).toBe('ops@example.test')
+  })
+
+  it('accepts text that only talks about passwords', () => {
+    const asset = validateAssetDraft({ name: 'Password manager server', notes: 'Reset a user password through the self-service portal.' }, data, 'ws-acme')
+    const vendor = validateVendorDraft({ name: 'ISP', credentialLocation: 'Password manager > ISP' }, data, 'ws-acme')
+
+    expect(asset.errors).toEqual({})
+    expect(vendor.errors).toEqual({})
+  })
+
+  it('accepts an IPv6 address for an asset', () => {
+    expect(validateAssetDraft({ name: 'Router', ipAddress: '2001:db8::1' }, data, 'ws-acme').errors).toEqual({})
+  })
+
+  it('rejects a contract that ends before it starts and seats below zero', () => {
+    const contract = validateContractDraft({ name: 'Line', startDate: '2027-01-01', endDate: '2026-01-01' }, data, 'ws-acme')
+    const license = validateLicenseDraft({ name: 'Suite', seatCount: -5 }, data, 'ws-acme')
+
+    expect(contract.errors.endDate).toContain('before the start date')
+    expect(license.errors.seatCount).toContain('zero or more')
+  })
+
+  it('asks once more when a warning is new, and goes ahead when it was already shown', () => {
+    const first = validateAssetDraft({ id: 'new', name: 'Printer', assetTag: 'AST-ACME-1082' }, data, 'ws-acme')
+
+    expect(mayStore(first, undefined)).toBe(false)
+    expect(mayStore(first, first)).toBe(true)
+    expect(mayStore({ ...first, errors: { name: 'x' } }, first)).toBe(false)
+    expect(mayStore({ ...first, warnings: {} }, undefined)).toBe(true)
   })
 })

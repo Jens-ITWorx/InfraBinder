@@ -1,8 +1,61 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title">
   <title id="title">InfraBinder</title>
-  <rect width="512" height="512" rx="96" fill="#4338ca"/>
-  <rect x="104" y="104" width="304" height="304" rx="42" fill="#ffffff" opacity="0.96"/>
-  <path d="M160 172h192M160 232h192M160 292h128" fill="none" stroke="#4338ca" stroke-width="28" stroke-linecap="round"/>
-  <circle cx="344" cy="292" r="28" fill="#14b8a6"/>
-  <path d="M196 356h120" fill="none" stroke="#0f172a" stroke-width="22" stroke-linecap="round" opacity="0.45"/>
+  <defs>
+    <linearGradient id="ib-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1b2028"/>
+      <stop offset="100%" stop-color="#0d0f13"/>
+    </linearGradient>
+    <linearGradient id="ib-copper" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ecc292"/>
+      <stop offset="55%" stop-color="#c8925a"/>
+      <stop offset="100%" stop-color="#9e6b3a"/>
+    </linearGradient>
+    <linearGradient id="ib-page" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1e232c"/>
+      <stop offset="100%" stop-color="#13161c"/>
+    </linearGradient>
+    <radialGradient id="ib-signal-glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#5fb7c4" stop-opacity="0.48"/>
+      <stop offset="100%" stop-color="#5fb7c4" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <!-- Outer precision housing -->
+  <rect x="16" y="16" width="480" height="480" rx="92" fill="url(#ib-bg)" stroke="#2e343e" stroke-width="10"/>
+  <path d="M108 24h296" stroke="#ffffff" stroke-opacity="0.14" stroke-width="6" stroke-linecap="round"/>
+
+  <!-- Binder index tab on right edge -->
+  <path d="M396 154h18a16 16 0 0 1 16 16v58a16 16 0 0 1-16 16h-18z" fill="url(#ib-copper)"/>
+
+  <!-- Tactile dossier cover -->
+  <rect x="132" y="102" width="268" height="308" rx="28" fill="url(#ib-page)" stroke="#39404d" stroke-width="10"/>
+  <!-- Spine crease -->
+  <line x1="178" y1="112" x2="178" y2="400" stroke="#2c323d" stroke-width="6"/>
+  <!-- Copper corner register marks -->
+  <path d="M352 102h20a28 28 0 0 1 28 28v20" fill="none" stroke="#c8925a" stroke-width="10" stroke-linecap="round"/>
+
+  <!-- Ring binder punch holes & brushed copper clasps -->
+  <g>
+    <circle cx="152" cy="168" r="14" fill="#0c0e12" stroke="#3c4350" stroke-width="4"/>
+    <circle cx="152" cy="256" r="14" fill="#0c0e12" stroke="#3c4350" stroke-width="4"/>
+    <circle cx="152" cy="344" r="14" fill="#0c0e12" stroke="#3c4350" stroke-width="4"/>
+
+    <rect x="82" y="155" width="76" height="26" rx="13" fill="url(#ib-copper)"/>
+    <rect x="82" y="243" width="76" height="26" rx="13" fill="url(#ib-copper)"/>
+    <rect x="82" y="331" width="76" height="26" rx="13" fill="url(#ib-copper)"/>
+  </g>
+
+  <!-- Infrastructure topology tracks inside the binder -->
+  <path d="M224 182h124" stroke="url(#ib-copper)" stroke-width="20" stroke-linecap="round"/>
+  <path d="M224 256h68l46 72" fill="none" stroke="#8fd2dc" stroke-opacity="0.72" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M224 330h58" stroke="#c8925a" stroke-opacity="0.65" stroke-width="18" stroke-linecap="round"/>
+
+  <!-- Node terminals -->
+  <circle cx="224" cy="182" r="16" fill="#ecc292"/>
+  <circle cx="224" cy="256" r="16" fill="#c8925a"/>
+
+  <!-- Live signal node -->
+  <circle cx="338" cy="330" r="54" fill="url(#ib-signal-glow)"/>
+  <circle cx="338" cy="330" r="24" fill="#5fb7c4"/>
+  <circle cx="338" cy="330" r="10" fill="#d9f6fa"/>
 </svg>

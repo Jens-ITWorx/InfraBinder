@@ -1,5 +1,6 @@
 import type { ViewId } from '../types/appContracts'
 import type { ObjectFocus } from '../lib/objectFocus'
+import { scopedStorageName } from '../lib/browserStorageScope'
 
 const VIEW_IDS = new Set<ViewId>([
   'workspaces', 'dashboard', 'field-mode', 'search', 'assets', 'users', 'sites', 'network',
@@ -16,20 +17,39 @@ export function isGlobalView(view: ViewId): boolean {
 
 export type AppRoute = { workspaceId: string; view: ViewId }
 
+const lastWorkspaceKey = 'infrabinder-last-workspace'
+
+export function rememberWorkspace(workspaceId: string) {
+  try {
+    localStorage.setItem(scopedStorageName(lastWorkspaceKey), workspaceId)
+  } catch {
+    // Pages outside a workspace then open with the first one.
+  }
+}
+
+/** Global pages do not name a workspace; they continue with the one used last. */
+function lastWorkspace() {
+  try {
+    return localStorage.getItem(scopedStorageName(lastWorkspaceKey)) ?? ''
+  } catch {
+    return ''
+  }
+}
+
 export function parseAppRoute(pathname: string): AppRoute {
   let parts: string[]
   try {
     parts = pathname.split('/').filter(Boolean).map(decodeURIComponent)
   } catch {
-    return { workspaceId: 'ws-acme', view: 'not-found' }
+    return { workspaceId: lastWorkspace(), view: 'not-found' }
   }
   if (parts[0] === 'w' && parts[1]) {
     const view = parts[2] as ViewId
     return { workspaceId: parts[1], view: VIEW_IDS.has(view) && !GLOBAL_VIEWS.has(view) ? view : 'dashboard' }
   }
   const view = parts[0] as ViewId
-  if (!parts.length) return { workspaceId: 'ws-acme', view: 'workspaces' }
-  return { workspaceId: 'ws-acme', view: VIEW_IDS.has(view) && GLOBAL_VIEWS.has(view) ? view : 'not-found' }
+  if (!parts.length) return { workspaceId: lastWorkspace(), view: 'workspaces' }
+  return { workspaceId: lastWorkspace(), view: VIEW_IDS.has(view) && GLOBAL_VIEWS.has(view) ? view : 'not-found' }
 }
 
 export function buildAppPath(workspaceId: string, view: ViewId): string {

@@ -1,6 +1,7 @@
 import type { CaptureNote, Workspace } from '../../types'
 import type { LocalFirstData } from '../../types/dataContracts'
 import type { AuditEventInput } from '../../lib/lifecycle'
+import type { CaptureSaveResult } from '../../lib/captureTypes'
 import type { CaptureConversionState, QuickCaptureInput } from '../../types/captureContracts'
 import type { EditorState } from '../../types/editorContracts'
 
@@ -14,7 +15,7 @@ export type CaptureActionOptions = {
   setTransientStatus: (status: string, timeout?: number) => void
 }
 
-export type AddCaptureNoteAction = (input: QuickCaptureInput) => void
+export type AddCaptureNoteAction = (input: QuickCaptureInput) => Promise<CaptureSaveResult>
 
 export type CaptureUpdateHandler = (
   note: CaptureNote,

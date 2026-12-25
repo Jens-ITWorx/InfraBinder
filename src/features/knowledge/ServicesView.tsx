@@ -1,7 +1,9 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import type { Contract, License, NetworkObject, Service, Vendor, Workspace } from '../../types'
 import type { LocalFirstData } from '../../types/dataContracts'
 import { networkTypeLabel } from '../../lib/networkUtils'
+import type { ObjectFocus } from '../../lib/objectFocus'
+import { useDocumentGenerator } from '../../components/documentGenerator'
 import { Badge } from '../../components/panels/StatusBadge'
 import { EmptyState } from '../../components/panels/EmptyState'
 import { CollectionInsights } from '../../components/panels/CollectionInsights'
@@ -19,6 +21,7 @@ import {
 } from '../../components/objectDetail/ObjectDetailPrimitives'
 import type { AttachmentHandlers, LifecycleHandlers } from '../../types/viewContracts'
 import { entityActivity } from '../shared/viewHelpers'
+import { useObjectFocus } from '../shared/useObjectFocus'
 
 const reviewActions = ['Mark as reviewed', 'Mark as needs review', 'Set review interval', 'Clear review date']
 
@@ -32,7 +35,7 @@ type ServicesViewProps = {
   onDelete: (service: Service) => void
   lifecycle: LifecycleHandlers<Service>
   attachmentHandlers: AttachmentHandlers
-  focusObjectId?: string
+  objectFocus?: ObjectFocus
 }
 
 export function ServicesView({
@@ -45,16 +48,14 @@ export function ServicesView({
   onDelete,
   lifecycle,
   attachmentHandlers,
-  focusObjectId,
+  objectFocus,
 }: ServicesViewProps) {
   const [selectedId, setSelectedId] = useState(services[0]?.id ?? '')
   const selected = services.find((service) => service.id === selectedId) ?? services[0]
   const groups = useMemo(() => serviceGroups(services), [services])
   const averageQuality = services.length ? services.reduce((sum, service) => sum + service.qualityScore, 0) / services.length : 0
   const criticalServices = services.filter((service) => service.criticality === 'critical').length
-  useEffect(() => {
-    if (focusObjectId && services.some((service) => service.id === focusObjectId)) setSelectedId(focusObjectId)
-  }, [focusObjectId, services])
+  useObjectFocus(objectFocus, services, setSelectedId)
   return (
     <SplitObjectView
       title="Services"
@@ -66,10 +67,10 @@ export function ServicesView({
       emptyListText="No services documented yet."
       selectedId={selected?.id}
       getId={(service) => service.id}
-      renderRow={(service) => <ObjectRow title={service.name} meta={`${service.criticality} - ${service.owner}`} badge={service.criticality} quality={service.qualityScore} selected={service.id === selected?.id} />}
+      renderRow={(service) => <ObjectRow type="Service" title={service.name} meta={`${service.criticality} - ${service.owner}`} badge={service.criticality} quality={service.qualityScore} selected={service.id === selected?.id} />}
       onSelect={setSelectedId}
       onAdd={onCreate}
-      detail={selected ? <ServiceDetail service={selected} data={data} onEdit={onEdit} onArchive={onArchive} onDelete={onDelete} lifecycle={lifecycle} attachmentHandlers={attachmentHandlers} /> : <EmptyState text="No services documented yet. Add services to connect assets, procedures, known issues and escalation context." />}
+      detail={selected ? <ServiceDetail service={selected} data={data} onEdit={onEdit} onArchive={onArchive} onDelete={onDelete} lifecycle={lifecycle} attachmentHandlers={attachmentHandlers} /> : <EmptyState text="No services documented yet. Add services to connect assets, procedures, known issues and escalation context." action={<button type="button" className="ib-primary-button" onClick={onCreate}>Add service</button>} />}
     />
   )
 }
@@ -112,9 +113,10 @@ function ServiceDetail({
   const licenses = data.licenses.filter((license) => license.workspaceId === service.workspaceId && license.linkedServiceIds.includes(service.id) && !license.archivedAt)
   const contracts = data.contracts.filter((contract) => contract.workspaceId === service.workspaceId && contract.linkedServiceIds.includes(service.id) && !contract.archivedAt)
   const networkObjects = data.networkObjects.filter((networkObject) => networkObject.workspaceId === service.workspaceId && networkObject.linkedServiceIds.includes(service.id) && !networkObject.archivedAt)
+  const openGenerator = useDocumentGenerator()
   const commercialRelations = [...vendors.map((vendor: Vendor) => `Vendor: ${vendor.name}`), ...licenses.map((license: License) => `License: ${license.name}`), ...contracts.map((contract: Contract) => `Contract: ${contract.name}`)]
   return (
-    <DetailPanel title={service.name} subtitle={`${service.criticality} criticality - owner: ${service.owner}`} actions={['Generate service description', ...reviewActions, 'Edit', 'Archive', 'Delete']} actionHandlers={{ 'Mark as reviewed': () => lifecycle.onMarkReviewed(service), 'Mark as needs review': () => lifecycle.onMarkNeedsReview(service), 'Set review interval': () => lifecycle.onSetReviewInterval(service), 'Clear review date': () => lifecycle.onClearReviewDate(service), Edit: () => onEdit(service), Archive: () => onArchive(service), Delete: () => onDelete(service) }}>
+    <DetailPanel title={service.name} subtitle={`${service.criticality} criticality - owner: ${service.owner}`} actions={['Generate service description', ...reviewActions, 'Edit', 'Archive', 'Delete']} actionHandlers={{ 'Generate service description': () => openGenerator({ documentType: 'service description', scope: 'service', scopeId: service.id }), 'Mark as reviewed': () => lifecycle.onMarkReviewed(service), 'Mark as needs review': () => lifecycle.onMarkNeedsReview(service), 'Set review interval': () => lifecycle.onSetReviewInterval(service), 'Clear review date': () => lifecycle.onClearReviewDate(service), Edit: () => onEdit(service), Archive: () => onArchive(service), Delete: () => onDelete(service) }}>
       <ReviewMetadataCard item={service} />
       <Section title="Purpose"><p className="text-sm leading-6 text-slate-700">{service.purpose}</p></Section>
       <InfoGrid rows={[
@@ -130,11 +132,11 @@ function ServiceDetail({
           <Badge tone="indigo">support context map</Badge>
         </div>
         <div className="grid gap-3 lg:grid-cols-2">
-          <RelationGroup title="Linked assets" items={service.assetIds.map((id) => data.assets.find((asset) => asset.id === id)?.name ?? id)} tone="blue" />
+          <RelationGroup title="Linked assets" items={service.assetIds.map((id) => data.assets.find((asset) => asset.id === id)?.name ?? id)} tone="asset" />
           <RelationGroup title="Known issues" items={service.knownIssueIds.map((id) => data.knownIssues.find((issue) => issue.id === id)?.title ?? id)} tone="amber" />
-          <RelationGroup title="Procedures" items={service.procedureIds.map((id) => data.procedures.find((procedure) => procedure.id === id)?.title ?? id)} tone="indigo" />
-          <RelationGroup title="Network objects" items={networkObjects.map((networkObject: NetworkObject) => `${networkTypeLabel(networkObject.networkType)}: ${networkObject.name}`)} tone="blue" />
-          <RelationGroup title="Vendors/licenses/contracts" items={commercialRelations} tone="indigo" />
+          <RelationGroup title="Procedures" items={service.procedureIds.map((id) => data.procedures.find((procedure) => procedure.id === id)?.title ?? id)} tone="knowledge" />
+          <RelationGroup title="Network objects" items={networkObjects.map((networkObject: NetworkObject) => `${networkTypeLabel(networkObject.networkType)}: ${networkObject.name}`)} tone="network" />
+          <RelationGroup title="Vendors/licenses/contracts" items={commercialRelations} tone="people" />
         </div>
       </section>
       <Section title="Escalation"><p className="text-sm leading-6 text-slate-700">{service.escalation || service.notes || 'No escalation notes documented.'}</p></Section>

@@ -13,6 +13,25 @@ describe('field mode helpers', () => {
     expect(nova.assets.map((asset) => asset.name)).not.toContain('LP-MAG-02')
   })
 
+  it('finds locations, and procedures by the text of a step', () => {
+    const data = createSeedData()
+    const location = data.locations.find((item) => item.workspaceId === 'ws-acme')!
+    const procedure = data.procedures.find((item) => item.workspaceId === 'ws-acme' && item.steps.length)!
+
+    expect(buildFieldModeSummary(data, 'ws-acme', location.name).locations.map((item) => item.id)).toContain(location.id)
+    expect(buildFieldModeSummary(data, 'ws-nova', location.name).locations.map((item) => item.id)).not.toContain(location.id)
+    expect(buildFieldModeSummary(data, 'ws-acme', procedure.steps[0]).procedures.map((item) => item.id)).toContain(procedure.id)
+  })
+
+  it('says how many records match when the list is cut short', () => {
+    const seed = createSeedData()
+    const asset = seed.assets.find((item) => item.workspaceId === 'ws-acme')!
+    const data = { ...seed, assets: Array.from({ length: 20 }, (_, index) => ({ ...asset, id: `ast-${index}`, name: `Scanner ${index}` })) }
+
+    expect(buildFieldModeSummary(data, 'ws-acme', 'scanner')).toMatchObject({ assets: { length: 8 }, totals: { assets: 20 } })
+    expect(buildFieldModeSummary(data, 'ws-acme', 'scanner', Infinity).assets).toHaveLength(20)
+  })
+
   it('counts open capture notes but excludes processed and dismissed notes', () => {
     const data = createSeedData({
       captureNotes: [

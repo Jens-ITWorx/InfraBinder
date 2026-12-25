@@ -21,15 +21,17 @@ import {
   normalizeTemplateDefaults,
 } from './repositoryEntityDefaults'
 import {
+  averageQualityByWorkspace,
+  buildPlacementIndex,
   deriveAssetMissingFields,
   normalizeAssetQuality,
   normalizeLocationQuality,
   normalizeProcedureQuality,
   normalizeServiceQuality,
   normalizeSiteQuality,
-  normalizeWorkspaceQuality,
+  normalizeUserQuality,
 } from './repositoryQuality'
-import { sanitizeRelations } from './repositoryRelations'
+import { repairDuplicateIds, sanitizeRelations } from './repositoryRelations'
 import { collections, type Entity } from './repositoryTypes'
 import { sanitizeTagIds } from './tags'
 
@@ -38,7 +40,9 @@ export function normalizeInfraData(input: Partial<LocalFirstData>, now = new Dat
     const items = Array.isArray(input[collection]) ? input[collection] : []
     return {
       ...next,
-      [collection]: items.map((item) => collection === 'auditEvents' ? normalizeAuditEvent(item as AuditEvent, now) : normalizeEntity(item as Entity, now)),
+      [collection]: collection === 'auditEvents'
+        ? items.map((item) => normalizeAuditEvent(item as AuditEvent, now))
+        : repairDuplicateIds(items.map((item) => normalizeEntity(item as Entity, now))),
     }
   }, {} as LocalFirstData)
 
@@ -73,12 +77,15 @@ export function normalizeInfraData(input: Partial<LocalFirstData>, now = new Dat
   data.packExports = data.packExports.map(normalizePackExportDefaults)
   data.templates = data.templates.map(normalizeTemplateDefaults)
   const sanitized = sanitizeTagIds(sanitizeRelations(data))
-  sanitized.sites = sanitized.sites.map((site) => normalizeSiteQuality(site, sanitized))
-  sanitized.locations = sanitized.locations.map((location) => normalizeLocationQuality(location, sanitized))
+  const placement = buildPlacementIndex(sanitized)
+  sanitized.sites = sanitized.sites.map((site) => normalizeSiteQuality(site, placement))
+  sanitized.locations = sanitized.locations.map((location) => normalizeLocationQuality(location, placement))
+  sanitized.users = sanitized.users.map(normalizeUserQuality)
   sanitized.assets = sanitized.assets.map(normalizeAssetQuality)
   sanitized.services = sanitized.services.map(normalizeServiceQuality)
   sanitized.procedures = sanitized.procedures.map(normalizeProcedureQuality)
-  sanitized.workspaces = sanitized.workspaces.map((workspace) => normalizeWorkspaceQuality(workspace, sanitized))
+  const qualityByWorkspace = averageQualityByWorkspace(sanitized)
+  sanitized.workspaces = sanitized.workspaces.map((workspace) => ({ ...workspace, qualityScore: qualityByWorkspace.get(workspace.id) ?? workspace.qualityScore }))
   return sanitized
 }
 

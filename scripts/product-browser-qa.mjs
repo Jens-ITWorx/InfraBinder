@@ -1,5 +1,5 @@
-import { clickButton, expectVisibleText, hasHorizontalOverflow, isReachable, resolveBrowserExecutable } from './browserQaHelpers.mjs'
-import { createBrowserQaSession, openSeededInfraBinder, assertNoConsoleErrors, openPrimaryWorkspace, openMobileNavigationItem } from './browserQaScenarios.mjs'
+import { awaitDownload, clickButton, expectVisibleText, hasHorizontalOverflow, isReachable, resolveBrowserExecutable } from './browserQaHelpers.mjs'
+import { assertNoConsoleErrors, createBrowserQaSession, openMobileNavigationItem, openPrimaryWorkspace, openSeededInfraBinder, switchWorkspace } from './browserQaScenarios.mjs'
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -19,14 +19,17 @@ try {
 
   await openPrimaryWorkspace(page)
   await expectVisibleText(page, 'Needs attention')
-  await page.getByRole('heading', { name: 'Operational map', exact: true }).waitFor({ state: 'visible', timeout: 10_000 })
-  await expectVisibleText(page, 'Documented relationships')
-  await page.getByRole('button', { name: /^Open sites:/ }).waitFor({ state: 'visible', timeout: 10_000 })
-  await page.getByRole('button', { name: /^Open assets:/ }).waitFor({ state: 'visible', timeout: 10_000 })
-  await page.getByRole('button', { name: /^Open services:/ }).waitFor({ state: 'visible', timeout: 10_000 })
-  await page.getByRole('button', { name: /^Open runbooks:/ }).waitFor({ state: 'visible', timeout: 10_000 })
+  await page.getByRole('heading', { name: 'Relationship map', exact: true }).waitFor({ state: 'visible', timeout: 10_000 })
+  for (const layer of ['Capture', 'Sites', 'Locations', 'Assets', 'Services', 'Procedures', 'Network', 'Vendors', 'Known issues']) {
+    await page.getByRole('button', { name: new RegExp(`^${layer}: \\d+`) }).waitFor({ state: 'visible', timeout: 10_000 })
+  }
+  await page.getByRole('button', { name: /^Assets: \d+/ }).click()
   await expectVisibleText(page, 'asset-to-service links')
-  await expectVisibleText(page, 'runbook relationships')
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('1')
+  await page.getByRole('heading', { name: 'Lens · Review', exact: true }).waitFor({ state: 'visible', timeout: 10_000 })
+  await page.keyboard.press('Escape')
+  await page.getByRole('heading', { name: 'Needs attention', exact: true }).waitFor({ state: 'visible', timeout: 10_000 })
 
   await page.keyboard.press('Control+K')
   await page.getByTestId('command-palette').waitFor({ state: 'visible', timeout: 10_000 })
@@ -118,6 +121,7 @@ try {
   await waitForProcessedOrHidden(qaDocumentCaptureCard)
 
   await clickButton(page, 'Search')
+  if (await page.getByPlaceholder('Search active workspace...').inputValue()) throw new Error('Fresh workspace search should start empty')
   await page.getByPlaceholder('Search active workspace...').fill('VLAN 40')
   await page.getByLabel('Object type').selectOption('Network')
   await expectVisibleText(page, 'Network')
@@ -170,14 +174,12 @@ try {
   await clickButton(page, 'Start run')
   await page.getByRole('button', { name: 'Mark done' }).first().waitFor({ state: 'visible', timeout: 10_000 })
   await page.getByPlaceholder('What proved the procedure worked?').waitFor({ state: 'visible', timeout: 10_000 })
-  await page.getByRole('button', { name: 'Mark done' }).first().click()
+  for (const button of await page.getByRole('button', { name: 'Mark done' }).all()) await button.click()
   await page.getByPlaceholder('What proved the procedure worked?').fill('Test label printed successfully.')
   await clickButton(page, 'Complete run')
   await page.getByRole('button', { name: 'Download run report' }).waitFor({ state: 'visible', timeout: 10_000 })
   await expectVisibleText(page, 'completed')
-  const runReportDownload = page.waitForEvent('download')
-  await clickButton(page, 'Download run report')
-  const runReport = await runReportDownload
+  const runReport = await awaitDownload(page, () => clickButton(page, 'Download run report'))
   if (!runReport.suggestedFilename().endsWith('.md')) throw new Error(`Unexpected procedure run report filename: ${runReport.suggestedFilename()}`)
   await expectVisibleText(page, 'Command Library')
   await page.getByLabel('Command snippet title').fill('QA spooler status command')
@@ -191,9 +193,7 @@ try {
   await commandSnippetCard.getByText('Get-Service Spooler', { exact: false }).waitFor({ state: 'visible', timeout: 10_000 })
   await commandSnippetCard.getByRole('button', { name: 'Copy' }).click()
   await commandSnippetCard.getByRole('button', { name: 'Copy' }).waitFor({ state: 'visible', timeout: 10_000 })
-  const commandDownload = page.waitForEvent('download')
-  await commandSnippetCard.getByRole('button', { name: 'Markdown' }).click()
-  const commandMarkdown = await commandDownload
+  const commandMarkdown = await awaitDownload(page, () => commandSnippetCard.getByRole('button', { name: 'Markdown' }).click())
   if (!commandMarkdown.suggestedFilename().endsWith('.md')) throw new Error(`Unexpected command snippet filename: ${commandMarkdown.suggestedFilename()}`)
   await clickButton(page, 'Search')
   await page.getByPlaceholder('Search active workspace...').fill('QA spooler status command')
@@ -201,12 +201,13 @@ try {
   await expectVisibleText(page, 'QA spooler status command')
   await expectVisibleText(page, 'high risk')
   await clickButton(page, 'Document Generator')
-  await page.getByLabel('Scope').selectOption('procedure')
-  await page.getByLabel('Object').selectOption({ label: 'QA structured spooler runbook' })
   await page.getByLabel('Document type').selectOption('procedure document')
+  await page.getByLabel('Object').selectOption({ label: 'QA structured spooler runbook' })
   await expectVisibleText(page, '**Check:** Confirm LP-MAG-02 is powered on')
   await expectVisibleText(page, '**Command:** Restart-Service Spooler')
   await clickButton(page, 'Network')
+  // The earlier switch-port lookup leaves this workspace on the matrix tab.
+  await page.getByRole('navigation', { name: 'Network sections' }).getByRole('button', { name: 'Overview', exact: true }).click()
   await expectVisibleText(page, 'Relation context')
   await clickButton(page, 'Vendors & Renewals')
   await expectVisibleText(page, 'Relation context')
@@ -222,16 +223,12 @@ try {
   await expectVisibleText(page, 'Reporting & Insights')
   await page.getByLabel('Reminder interval').selectOption('30')
   await expectVisibleText(page, 'Backup reminder saved locally')
-  const qaEvidenceDownload = page.waitForEvent('download')
-  await page.getByTestId('download-qa-evidence-report').click()
-  const qaEvidenceReport = await qaEvidenceDownload
+  const qaEvidenceReport = await awaitDownload(page, () => page.getByTestId('download-qa-evidence-report').click())
   if (!qaEvidenceReport.suggestedFilename().endsWith('.md')) throw new Error(`Unexpected QA evidence filename: ${qaEvidenceReport.suggestedFilename()}`)
-  const workspaceHealthDownload = page.waitForEvent('download')
-  await page.getByTestId('download-workspace-health-report').click()
-  const workspaceHealthReport = await workspaceHealthDownload
+  const workspaceHealthReport = await awaitDownload(page, () => page.getByTestId('download-workspace-health-report').click())
   if (!workspaceHealthReport.suggestedFilename().endsWith('.md')) throw new Error(`Unexpected workspace health report filename: ${workspaceHealthReport.suggestedFilename()}`)
 
-  await page.locator('header select').selectOption('ws-nova')
+  await switchWorkspace(page, 'ws-nova')
   await clickButton(page, 'Search')
   await page.getByPlaceholder('Search active workspace...').fill('LP-MAG-02')
   await expectVisibleText(page, 'No Nova Accountancy results')

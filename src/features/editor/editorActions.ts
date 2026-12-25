@@ -13,8 +13,9 @@ import { buildEditorSaveActions } from './editorSaveActions'
 type EditorActionOptions = {
   state: LocalFirstData
   activeWorkspaceId: string
+  editor: EditorState | null
   captureConversion: CaptureConversionState | null
-  persistState: (next: LocalFirstData, status?: string) => void
+  persistState: (next: LocalFirstData, status?: string) => Promise<boolean>
   persistWithAudit: (next: LocalFirstData, event: AuditEventInput, status?: string) => void
   persistWithAudits: (next: LocalFirstData, events: AuditEventInput[], status?: string) => void
   requestEntityConfirm: (
@@ -27,12 +28,14 @@ type EditorActionOptions = {
   setActiveWorkspaceId: (workspaceId: string) => void
   setCaptureConversion: (conversion: CaptureConversionState | null) => void
   setEditor: (editor: EditorState | null) => void
+  setTransientStatus: (message: string, duration?: number) => void
   setView: (view: ViewId) => void
 }
 
 export function buildEditorActions({
   state,
   activeWorkspaceId,
+  editor,
   captureConversion,
   persistState,
   persistWithAudit,
@@ -41,16 +44,19 @@ export function buildEditorActions({
   setActiveWorkspaceId,
   setCaptureConversion,
   setEditor,
+  setTransientStatus,
   setView,
 }: EditorActionOptions) {
   const saveActions = buildEditorSaveActions({
     state,
+    editor,
     captureConversion,
     persistWithAudit,
     persistWithAudits,
     setActiveWorkspaceId,
     setCaptureConversion,
     setEditor,
+    setTransientStatus,
   })
 
   const archiveActions = buildEditorArchiveActions({
@@ -64,6 +70,11 @@ export function buildEditorActions({
   })
 
   const routeActions = buildEditorRouteActions({ setEditor })
+
+  const closeEditor = () => {
+    setCaptureConversion(null)
+    setEditor(null)
+  }
 
   const importNetworkCsv = (importType: NetworkCsvImportType, csv: string) => {
     const result = applyNetworkCsvImport(state, activeWorkspaceId, importType, csv)
@@ -81,6 +92,7 @@ export function buildEditorActions({
     ...saveActions,
     ...archiveActions,
     ...routeActions,
+    closeEditor,
     importNetworkCsv,
   }
 }

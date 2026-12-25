@@ -9,9 +9,9 @@ import {
   markDocumentReviewed,
   regenerateSavedDocument,
   revertDocumentToDraft,
+  type SavedDocumentOptions,
 } from '../../lib/documents'
 import type { LocalFirstData } from '../../types/dataContracts'
-import type { DocumentOptions } from '../../lib/workspaceTypes'
 
 type ConfirmConfig = {
   title: string
@@ -30,14 +30,18 @@ type DocumentActionOptions = {
 }
 
 export function buildDocumentActions({ state, persistState, requestConfirm }: DocumentActionOptions) {
-  const saveGeneratedDocument = (options: DocumentOptions, content: string) => {
+  const saveGeneratedDocument = (options: SavedDocumentOptions, content: string) => {
     const result = createSavedDocument(state, options, content)
     persistState(result.data, 'Document saved to Documentation Center')
   }
 
   const regenerateDocumentRecord = (document: Document) => {
-    const result = regenerateSavedDocument(state, document.id)
-    persistState(result.data, 'Saved document regenerated as a new version')
+    try {
+      persistState(regenerateSavedDocument(state, document.id).data, 'Saved document regenerated as a new version')
+      return undefined
+    } catch (error) {
+      return error instanceof Error ? error.message : 'The document could not be regenerated'
+    }
   }
 
   const savePackRecord = (pack: DocumentationPack, options: DocumentationPackOptions, title: string, templateId?: string) => {

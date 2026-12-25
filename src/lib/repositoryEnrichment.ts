@@ -1,7 +1,7 @@
 import type { AuditEvent } from '../types'
 import type { EntityCollection, LocalFirstData } from '../types/dataContracts'
+import { HOMELAB_WORKSPACE_ID } from './restrictedWorkspaceId'
 
-const HOMELAB_WORKSPACE_ID = 'ws-homelab'
 const HOMELAB_LIVE_INVENTORY_ENRICHMENT_ID = 'audit-ws-homelab-live-inventory-2026-07-13'
 
 const homelabLiveInventoryIds: Partial<Record<EntityCollection, string[]>> = {

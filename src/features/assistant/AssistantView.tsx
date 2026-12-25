@@ -5,12 +5,17 @@ import {
   buildAssistantDraft,
   buildAssistantPromptContext,
   buildAssistantWorkspaceSummary,
+  usesTone,
   type AssistantTask,
 } from '../../lib/assistant'
+import type { AssistantTone } from '../../lib/assistantTypes'
+import { openCaptures } from '../../lib/assistantDrafts'
+import { documentsForWorkspace } from '../../lib/documents'
 import { PageHeader } from '../../components/panels/PageHeader'
 import { AssistantMetricsGrid } from './AssistantMetricsGrid'
 import { AssistantContextPanel, AssistantDraftPanel } from './AssistantPreviewPanels'
 import { AssistantSettingsPanel } from './AssistantSettingsPanel'
+import { useTransientText } from '../../lib/transientText'
 
 export function AssistantView({
   workspace,
@@ -27,10 +32,13 @@ export function AssistantView({
 }) {
   const [task, setTask] = useState<AssistantTask>('workspace_health_summary')
   const [captureId, setCaptureId] = useState('')
-  const [copyStatus, setCopyStatus] = useState('')
-  const captures = data.captureNotes.filter((note) => note.workspaceId === workspace.id && !note.archivedAt && note.status !== 'processed' && note.status !== 'dismissed')
+  const [documentId, setDocumentId] = useState('')
+  const [tone, setTone] = useState<AssistantTone>('internal')
+  const [copyStatus, showCopyStatus] = useTransientText()
+  const captures = openCaptures(data.captureNotes).filter((note) => note.workspaceId === workspace.id)
   const selectedCaptureId = task === 'capture_to_known_issue' ? captureId || captures[0]?.id : undefined
-  const options = { task, includeCaptureId: selectedCaptureId }
+  const documents = task === 'document_tone_rewrite' ? documentsForWorkspace(data, workspace.id) : []
+  const options = { task, includeCaptureId: selectedCaptureId, documentId: documentId || documents[0]?.id, tone: usesTone(task) ? tone : undefined }
   const context = buildAssistantPromptContext(data, workspace.id, options)
   const draft = buildAssistantDraft(data, workspace.id, options)
   const summary = useMemo(() => buildAssistantWorkspaceSummary(data, workspace.id), [data, workspace.id])
@@ -38,24 +46,17 @@ export function AssistantView({
 
   const copyDraft = () => {
     if (!navigator.clipboard?.writeText) {
-      setCopyStatus('Clipboard unavailable')
-      window.setTimeout(() => setCopyStatus(''), 2000)
+      showCopyStatus('Clipboard unavailable')
       return
     }
-    void navigator.clipboard.writeText(draft.markdown).then(() => {
-      setCopyStatus('Draft copied')
-      window.setTimeout(() => setCopyStatus(''), 1800)
-    }).catch(() => {
-      setCopyStatus('Clipboard blocked')
-      window.setTimeout(() => setCopyStatus(''), 2200)
-    })
+    void navigator.clipboard.writeText(draft.markdown).then(() => showCopyStatus('Draft copied'), () => showCopyStatus('Clipboard blocked'))
   }
 
   return (
     <section>
       <PageHeader
         title="Local Assistant"
-        description={`Preview local, deterministic documentation assistance for ${workspace.name}. No provider call, no API key and no automatic data changes.`}
+        description={`Drafts made by fixed rules from the records of ${workspace.name}. This is not an AI model: nothing leaves this browser and nothing is changed for you.`}
       />
 
       <AssistantMetricsGrid counts={summary.counts} />
@@ -66,17 +67,22 @@ export function AssistantView({
           task={task}
           captures={captures}
           selectedCaptureId={selectedCaptureId}
-          redactionCount={context.redactions.length}
+          tone={usesTone(task) ? tone : undefined}
+          documents={documents}
+          selectedDocumentId={options.documentId}
+          redactionCount={new Set([...context.redactions, ...draft.redactions]).size}
           excluded={context.excluded}
           onTaskChange={setTask}
           onCaptureChange={setCaptureId}
+          onToneChange={setTone}
+          onDocumentChange={setDocumentId}
           onOpenCaptureInbox={onOpenCaptureInbox}
           onOpenMissingInfo={onOpenMissingInfo}
           onOpenDocumentGenerator={onOpenDocumentGenerator}
         />
 
         <div className="grid min-w-0 gap-5">
-          <AssistantDraftPanel markdown={draft.markdown} copyStatus={copyStatus} onCopyDraft={copyDraft} />
+          <AssistantDraftPanel markdown={draft.markdown} nextAction={draft.nextAction} copyStatus={copyStatus} onCopyDraft={copyDraft} />
           <AssistantContextPanel contextJson={contextJson} />
         </div>
       </div>

@@ -1,7 +1,9 @@
-import { SlidersHorizontal } from 'lucide-react'
+import { Box, HardDrive, Laptop, Layers, Network, Printer, Server, SlidersHorizontal } from 'lucide-react'
+import { DomainMark } from '../../components/domain/DomainMark'
 import { useEffect, useMemo, useState } from 'react'
 import type { Asset, Tag, Workspace } from '../../types'
 import type { LocalFirstData } from '../../types/dataContracts'
+import type { ObjectFocus } from '../../lib/objectFocus'
 import { getLocationName, getSiteName } from '../../lib/workspaceSelectors'
 import { EmptyState } from '../../components/panels/EmptyState'
 import {
@@ -12,6 +14,7 @@ import {
 import type { AttachmentHandlers, LifecycleHandlers } from '../../types/viewContracts'
 import { AssetBulkActions } from './AssetBulkActions'
 import { AssetDetail } from './AssetDetail'
+import { useObjectFocus } from '../shared/useObjectFocus'
 
 export function AssetsView({
   workspace,
@@ -28,7 +31,7 @@ export function AssetsView({
   onBulkRemoveTag,
   lifecycle,
   attachmentHandlers,
-  focusObjectId,
+  objectFocus,
 }: {
   workspace: Workspace
   data: LocalFirstData
@@ -44,7 +47,7 @@ export function AssetsView({
   onBulkRemoveTag: (ids: string[], tagId: string) => void
   lifecycle: LifecycleHandlers<Asset>
   attachmentHandlers: AttachmentHandlers
-  focusObjectId?: string
+  objectFocus?: ObjectFocus
 }) {
   const [selectedId, setSelectedId] = useState(assets[0]?.id ?? '')
   const [bulkIds, setBulkIds] = useState<string[]>([])
@@ -87,11 +90,10 @@ export function AssetsView({
   const groups = useMemo(() => assetListGroups(filteredAssets), [filteredAssets])
   const selected = filteredAssets.find((asset) => asset.id === selectedId) ?? filteredAssets[0] ?? (filtersActive ? undefined : assets[0])
   useEffect(() => {
-    if (focusObjectId && assets.some((asset) => asset.id === focusObjectId)) setSelectedId(focusObjectId)
-  }, [focusObjectId, assets])
-  useEffect(() => {
     if (filteredAssets.length && !filteredAssets.some((asset) => asset.id === selectedId)) setSelectedId(filteredAssets[0].id)
   }, [filteredAssets, selectedId])
+  // A bulk change never touches assets that the filter hides.
+  const visibleBulkIds = useMemo(() => filteredAssets.filter((asset) => bulkIds.includes(asset.id)).map((asset) => asset.id), [filteredAssets, bulkIds])
   const toggleBulk = (id: string) => setBulkIds((ids) => ids.includes(id) ? ids.filter((item) => item !== id) : [...ids, id])
   const clearFilters = () => {
     setQuery('')
@@ -100,6 +102,11 @@ export function AssetsView({
     setStatusFilter('all')
     setSiteFilter('all')
   }
+  // After the effect above, which would otherwise put the selection back on the first visible asset.
+  useObjectFocus(objectFocus, assets, (id) => {
+    setSelectedId(id)
+    clearFilters()
+  })
   return (
     <section className="ib-assets-view">
       <SplitObjectView
@@ -112,9 +119,9 @@ export function AssetsView({
         pageTools={(
           <AssetBulkActions
             workspace={workspace}
-            assets={assets}
+            assets={filteredAssets}
             tags={tags}
-            selectedIds={bulkIds}
+            selectedIds={visibleBulkIds}
             bulkTagId={bulkTagId}
             open={bulkOpen}
             onSelectedIdsChange={setBulkIds}
@@ -127,29 +134,29 @@ export function AssetsView({
           />
         )}
         listColumnHeader={(
-          <div className="grid grid-cols-[minmax(170px,1.4fr)_minmax(110px,0.8fr)_minmax(110px,0.8fr)_96px] gap-2 px-4 py-2">
-            {['Asset', 'Location', 'IP address', 'Status'].map((label) => <span key={label} className="ib-metadata text-xs font-semibold uppercase tracking-[0.06em] text-[#696878]">{label}</span>)}
+          <div className="grid grid-cols-[minmax(140px,1.4fr)_minmax(110px,0.8fr)_minmax(110px,0.8fr)_96px] gap-2 py-2 pl-[3.75rem] pr-2">
+            {['Asset', 'Location', 'IP address', 'Status'].map((label) => <span key={label} className="ib-metadata text-xs font-semibold uppercase tracking-[0.06em] text-slate-600">{label}</span>)}
           </div>
         )}
         emptyListText={filtersActive ? 'No assets match the active filters.' : 'No assets documented yet.'}
         listControls={(
           <div className="space-y-3">
             <label className="block">
-              <span className="ib-metadata text-xs font-medium uppercase tracking-[0.06em] text-[#696878]">Find asset</span>
+              <span className="sr-only">Find asset</span>
               <input
-                className="mt-1 w-full rounded-md border border-[#d7d4e2] px-3 py-2 text-sm outline-none focus:border-[#4f46e5] focus:ring-2 focus:ring-indigo-100"
+                className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
                 placeholder="Name, tag, IP, serial, site..."
                 aria-label="Filter assets"
               />
             </label>
-            <details className="group rounded-md border border-[#e4e2eb] bg-[#faf9fc]">
-              <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-3 py-2 text-xs font-semibold text-[#4a4958]">
+            <details className="group rounded-md border border-slate-200 bg-slate-50">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-3 py-2 text-xs font-semibold text-slate-700">
                 <span className="flex items-center gap-2"><SlidersHorizontal size={14} /> Refine results</span>
-                <span className="font-normal text-[#777587]">{[categoryFilter, typeFilter, statusFilter, siteFilter].filter((value) => value !== 'all').length || 'Optional'}</span>
+                <span className="font-normal text-slate-500">{[categoryFilter, typeFilter, statusFilter, siteFilter].filter((value) => value !== 'all').length || 'Optional'}</span>
               </summary>
-              <div className="grid gap-2 border-t border-[#e4e2eb] p-3 sm:grid-cols-2 xl:grid-cols-4">
+              <div className="grid gap-2 border-t border-slate-200 p-3 sm:grid-cols-2 xl:grid-cols-4">
                 <FilterSelect label="Category" value={categoryFilter} onChange={setCategoryFilter} options={assetCategoryDefinitions.map((definition) => definition.id)} allLabel="All categories" format={formatCategory} />
                 <FilterSelect label="Type" value={typeFilter} onChange={setTypeFilter} options={typeOptions} allLabel="All types" />
                 <FilterSelect label="Status" value={statusFilter} onChange={setStatusFilter} options={['in_use', 'stock', 'maintenance', 'decommissioned']} allLabel="All statuses" format={formatStatus} />
@@ -162,35 +169,44 @@ export function AssetsView({
         selectedId={selected?.id}
         getId={(asset) => asset.id}
         renderRow={(asset) => (
-          <div className={`group flex items-start gap-2 border-l-2 ${asset.id === selected?.id ? 'border-[#4f46e5] bg-indigo-50/70' : 'border-transparent'}`}>
-            <input
-              className={`ml-2 mt-4 h-4 w-4 shrink-0 rounded border-slate-300 text-slate-900 transition-opacity focus:opacity-100 ${bulkOpen || bulkIds.includes(asset.id) ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`}
-              type="checkbox"
-              checked={bulkIds.includes(asset.id)}
-              onClick={(event) => event.stopPropagation()}
-              onChange={() => toggleBulk(asset.id)}
-              aria-label={`Select ${asset.name}`}
-            />
+          <div className="ib-asset-row group flex items-start" data-selected={asset.id === selected?.id} data-picking={bulkOpen || bulkIds.includes(asset.id)}>
+            {/* The mark makes way for the checkbox on hover, focus or while selecting. */}
+            <span className="ib-asset-pick">
+              <DomainMark domain="asset" icon={assetCategoryIcons[assetCategory(asset.assetType)]} />
+              <input
+                className="h-4 w-4 rounded border-slate-300"
+                type="checkbox"
+                checked={bulkIds.includes(asset.id)}
+                onClick={(event) => event.stopPropagation()}
+                onChange={() => toggleBulk(asset.id)}
+                aria-label={`Select ${asset.name}`}
+              />
+            </span>
             <div className="min-w-0 flex-1 xl:hidden">
               <ObjectRow title={asset.name} meta={`${asset.assetType} - ${getSiteName(data, asset.siteId)} / ${getLocationName(data, asset.locationId)}${asset.ipAddress ? ` - ${asset.ipAddress}` : ''}`} badge={formatStatus(asset.status)} quality={asset.qualityScore} selected={asset.id === selected?.id} />
             </div>
-            <div className="hidden min-w-0 flex-1 grid-cols-[minmax(140px,1.4fr)_minmax(110px,0.8fr)_minmax(110px,0.8fr)_96px] gap-2 px-2 py-3 xl:grid">
+            <div className="hidden min-w-0 flex-1 grid-cols-[minmax(140px,1.4fr)_minmax(110px,0.8fr)_minmax(110px,0.8fr)_96px] gap-2 py-3 pr-2 xl:grid">
               <div className="min-w-0">
-                <div className="truncate text-[13px] font-semibold text-[#272832]">{asset.name}</div>
-                <div className="ib-metadata mt-1 truncate text-xs uppercase text-[#777587]">{asset.assetType} · {asset.assetTag || 'no tag'}</div>
+                <div className="truncate text-[13px] font-semibold text-slate-900">{asset.name}</div>
+                <div className="mt-1 truncate text-xs text-slate-500" title={asset.assetTag || 'No asset tag'}>{asset.assetType}</div>
               </div>
-              <div className="min-w-0 text-xs leading-5 text-[#4a4958]">
+              <div className="min-w-0 text-xs leading-5 text-slate-700">
                 <div className="truncate">{getSiteName(data, asset.siteId)}</div>
-                <div className="truncate text-[#777587]">{getLocationName(data, asset.locationId)}</div>
+                <div className="truncate text-slate-500">{getLocationName(data, asset.locationId)}</div>
               </div>
-              <div className="ib-metadata truncate pt-0.5 text-xs text-[#4a4958]">{asset.ipAddress || '—'}</div>
-              <div className="pt-0.5 text-xs font-semibold capitalize text-[#4f46e5]">{formatStatus(asset.status)}</div>
+              <div className="ib-metadata truncate pt-0.5 text-xs text-slate-700">{asset.ipAddress || '—'}</div>
+              <div className="pt-0.5 text-xs text-slate-600"><span className="ib-state" data-state={asset.status === 'in_use' ? 'ok' : asset.status === 'maintenance' ? 'watch' : undefined}>{statusLabel(asset.status)}</span></div>
             </div>
           </div>
         )}
         onSelect={setSelectedId}
         onAdd={onCreate}
-        detail={selected ? <AssetDetail asset={selected} data={data} onEdit={onEdit} onArchive={onArchive} onDelete={onDelete} lifecycle={lifecycle} attachmentHandlers={attachmentHandlers} /> : <EmptyState text={filtersActive ? 'No asset matches the active filters. Clear filters or broaden the search to select an asset.' : 'No assets documented yet. Add infrastructure devices here so generated handovers have concrete support context.'} />}
+        detail={selected ? <AssetDetail asset={selected} data={data} onEdit={onEdit} onArchive={onArchive} onDelete={onDelete} lifecycle={lifecycle} attachmentHandlers={attachmentHandlers} /> : <EmptyState
+          text={filtersActive ? 'No asset matches the active filters. Clear filters or broaden the search to select an asset.' : 'No assets documented yet. Add infrastructure devices here so generated handovers have concrete support context.'}
+          action={filtersActive
+            ? <button type="button" className="ib-secondary-button" onClick={clearFilters}>Clear filters</button>
+            : <button type="button" className="ib-primary-button" onClick={onCreate}>Add asset</button>}
+        />}
       />
     </section>
   )
@@ -213,9 +229,9 @@ function FilterSelect({
 }) {
   return (
     <label className="block">
-      <span className="ib-metadata text-xs font-medium uppercase tracking-[0.06em] text-[#696878]">{label}</span>
+      <span className="ib-metadata text-xs font-medium uppercase tracking-[0.06em] text-slate-600">{label}</span>
       <select
-        className="mt-1 w-full rounded-md border border-[#d7d4e2] bg-white px-3 py-2 text-sm outline-none focus:border-[#4f46e5] focus:ring-2 focus:ring-indigo-100"
+        className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
         value={value}
         onChange={(event) => onChange(event.target.value)}
       >
@@ -232,6 +248,8 @@ function assetListGroups(assets: Asset[]): ObjectListGroup<Asset>[] {
     items: assets.filter((asset) => assetCategory(asset.assetType) === definition.id),
   }))
 }
+
+const assetCategoryIcons: Record<string, typeof Server> = { core: Server, storage: HardDrive, network: Network, endpoints: Laptop, print: Printer, software: Layers, other: Box }
 
 const assetCategoryDefinitions = [
   { id: 'core', title: 'Core infrastructure', description: 'Servers, storage, virtualization hosts and platform systems.' },
@@ -260,6 +278,11 @@ function uniqueSorted(values: string[]) {
 
 function formatStatus(status: string) {
   return status.replaceAll('_', ' ')
+}
+
+function statusLabel(status: string) {
+  const label = formatStatus(status)
+  return label.charAt(0).toUpperCase() + label.slice(1)
 }
 
 function formatCategory(category: string) {

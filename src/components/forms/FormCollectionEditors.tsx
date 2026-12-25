@@ -15,9 +15,9 @@ export function RelationSelector({ label, selectedIds, options, emptyText, onCha
     || option.label.toLowerCase().includes(normalizedQuery)
     || option.meta?.toLowerCase().includes(normalizedQuery),
   )
-  const add = () => {
-    if (!pendingId) return
-    onChange([...selectedIds, pendingId])
+  const add = (id: string) => {
+    if (!id) return
+    onChange([...selectedIds, id])
     setPendingId('')
     setQuery('')
   }
@@ -38,13 +38,19 @@ export function RelationSelector({ label, selectedIds, options, emptyText, onCha
         ))}
         {!selected.length && <span className="rounded-lg border border-dashed border-slate-300 px-3 py-2 text-sm text-slate-500">{emptyText}</span>}
       </div>
-      <div className="mt-2 grid gap-2 sm:grid-cols-[minmax(0,0.8fr)_minmax(0,1fr)_auto]">
+      {/* A relation that was picked but not added yet counts once the user moves on. */}
+      <div className="mt-2 grid gap-2 sm:grid-cols-[minmax(0,0.8fr)_minmax(0,1fr)_auto]" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) add(pendingId) }}>
         <label className="sr-only" htmlFor={queryId}>{label} filter</label>
         <input
           id={queryId}
           className="input min-w-0"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key !== 'Enter') return
+            event.preventDefault()
+            if (normalizedQuery && filteredAvailable.length === 1) add(filteredAvailable[0].id)
+          }}
           placeholder="Filter relations..."
         />
         <label className="sr-only" htmlFor={selectId}>{label} relation</label>
@@ -52,7 +58,7 @@ export function RelationSelector({ label, selectedIds, options, emptyText, onCha
           <option value="">Add relation...</option>
           {filteredAvailable.map((option) => <option key={option.id} value={option.id}>{option.label}{option.meta ? ` - ${option.meta}` : ''}</option>)}
         </select>
-        <button type="button" className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-40" disabled={!pendingId} onClick={add}>Add</button>
+        <button type="button" className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-40" disabled={!pendingId} onClick={() => add(pendingId)}>Add</button>
       </div>
       {Boolean(query.trim()) && !filteredAvailable.length && (
         <div className="mt-2 rounded-lg border border-dashed border-slate-300 bg-slate-50 px-3 py-2 text-xs text-slate-500">
@@ -90,7 +96,7 @@ export function ListEditor({ label, items, onChange, placeholder, error, numbere
       </div>
       <div className="mt-3 flex flex-col gap-2 sm:flex-row">
         <label className="sr-only" htmlFor={inputId}>{label}</label>
-        <input id={inputId} className="input min-w-0 flex-1" value={draft} onChange={(event) => setDraft(event.target.value)} placeholder={placeholder} aria-invalid={Boolean(error)} aria-describedby={error ? messageId : undefined} />
+        <input id={inputId} className="input min-w-0 flex-1" value={draft} onChange={(event) => setDraft(event.target.value)} onBlur={add} onKeyDown={(event) => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); add() } }} placeholder={placeholder} aria-invalid={Boolean(error)} aria-describedby={error ? messageId : undefined} />
         <button type="button" className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100" onClick={add}>Add</button>
       </div>
       <FieldMessage id={messageId} error={error} />

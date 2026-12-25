@@ -36,8 +36,8 @@ import {
 import type { LocalFirstData } from '../types/dataContracts'
 import { normalizeInfraData } from './repositoryNormalization'
 import { purgeWorkspaceData } from './workspaceInjection'
+import { HOMELAB_WORKSPACE_ID } from './restrictedWorkspaceId'
 
-const HOMELAB_WORKSPACE_ID = 'ws-homelab'
 
 function mergeById<T extends { id: string }>(base: T[], overlay: T[]): T[] {
   const overlayIds = new Set(overlay.map((item) => item.id))

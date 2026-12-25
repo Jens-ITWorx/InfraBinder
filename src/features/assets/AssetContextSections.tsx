@@ -27,8 +27,8 @@ export function AssetRelationshipOverview({
       <h3 className="mb-3 text-sm font-semibold text-slate-900">Related context</h3>
       <div className="grid gap-3 lg:grid-cols-2">
         <RelationGroup title="Location path" items={[siteName, locationName]} tone="slate" />
-        <RelationGroup title="Services" items={services.map((service) => service.name)} tone="blue" />
-        <RelationGroup title="Procedures" items={procedures.map((procedure) => procedure.title)} tone="indigo" />
+        <RelationGroup title="Services" items={services.map((service) => service.name)} tone="service" />
+        <RelationGroup title="Procedures" items={procedures.map((procedure) => procedure.title)} tone="knowledge" />
         <RelationGroup title="Known issues" items={issues.map((issue) => issue.title)} tone="amber" />
       </div>
     </section>
@@ -39,7 +39,7 @@ export function AssetNetworkContext({ networkObjects }: { networkObjects: Networ
   return (
     <Section title="Network context">
       {networkObjects.length
-        ? networkObjects.map((item) => <Badge key={item.id} tone="blue">{networkTypeLabel(item.networkType)}: {item.name}{item.cidr ? ` (${item.cidr})` : item.vlanId ? ` (VLAN ${item.vlanId})` : ''}</Badge>)
+        ? networkObjects.map((item) => <Badge key={item.id} tone="network">{networkTypeLabel(item.networkType)}: {item.name}{item.cidr ? ` (${item.cidr})` : item.vlanId ? ` (VLAN ${item.vlanId})` : ''}</Badge>)
         : <Badge>No network objects linked yet</Badge>}
     </Section>
   )
@@ -56,7 +56,7 @@ export function AssetRackContext({
 }) {
   return (
     <Section title="Rack context">
-      {rackUnit ? <Badge tone="indigo">{rack?.name ?? 'Unknown rack'} U{rackUnit.unit}: {rackUnit.label || assetName}</Badge> : <Badge>No rack position documented</Badge>}
+      {rackUnit ? <Badge tone="network">{rack?.name ?? 'Unknown rack'} U{rackUnit.unit}: {rackUnit.label || assetName}</Badge> : <Badge>No rack position documented</Badge>}
     </Section>
   )
 }
@@ -81,10 +81,10 @@ export function AssetKnownIssuesSection({ issues }: { issues: KnownIssue[] }) {
   )
 }
 
-export function AssetMissingInfoSection({ asset }: { asset: Asset }) {
+export function AssetMissingInfoSection({ asset, onAddInfo }: { asset: Asset; onAddInfo: () => void }) {
   return (
     <Section title="Missing Info">
-      {asset.missingFields.length ? <MissingChecklist fields={asset.missingFields} /> : <Badge tone="green">Complete</Badge>}
+      {asset.missingFields.length ? <MissingChecklist fields={asset.missingFields} onAddInfo={onAddInfo} /> : <Badge tone="green">Complete</Badge>}
     </Section>
   )
 }

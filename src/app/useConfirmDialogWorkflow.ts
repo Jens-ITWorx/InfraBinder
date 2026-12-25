@@ -1,17 +1,14 @@
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import type { ConfirmDialogState } from '../components/dialogs/AppDialogs'
 import { buildEntityConfirm } from '../lib/confirmActions'
+import type { ShowText } from '../lib/transientText'
 
 const cancelFeedbackMs = 5000
 
-export function useConfirmDialogWorkflow({ setSaveStatus }: { setSaveStatus: (status: string) => void }) {
+export function useConfirmDialogWorkflow({ setTransientStatus }: { setTransientStatus: ShowText }) {
   const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null)
-  const cancelFeedbackTimer = useRef<number | null>(null)
 
-  const requestConfirm = (config: ConfirmDialogState) => {
-    if (cancelFeedbackTimer.current) window.clearTimeout(cancelFeedbackTimer.current)
-    setConfirmDialog(config)
-  }
+  const requestConfirm = (config: ConfirmDialogState) => setConfirmDialog(config)
 
   const requestEntityConfirm = (
     kind: 'archive' | 'delete',
@@ -19,9 +16,10 @@ export function useConfirmDialogWorkflow({ setSaveStatus }: { setSaveStatus: (st
     entityName: string,
     onConfirm: () => void,
     cancelStatus: string,
+    consequences?: string[],
   ) => {
     requestConfirm({
-      ...buildEntityConfirm(kind, entityType, entityName),
+      ...buildEntityConfirm(kind, entityType, entityName, consequences),
       onConfirm,
       cancelStatus,
     })
@@ -29,20 +27,12 @@ export function useConfirmDialogWorkflow({ setSaveStatus }: { setSaveStatus: (st
 
   const cancelConfirm = () => {
     if (!confirmDialog) return
-    setSaveStatus(confirmDialog.cancelStatus)
+    setTransientStatus(confirmDialog.cancelStatus, cancelFeedbackMs)
     setConfirmDialog(null)
-    cancelFeedbackTimer.current = window.setTimeout(() => {
-      setSaveStatus('')
-      cancelFeedbackTimer.current = null
-    }, cancelFeedbackMs)
   }
 
   const applyConfirm = () => {
     if (!confirmDialog) return
-    if (cancelFeedbackTimer.current) {
-      window.clearTimeout(cancelFeedbackTimer.current)
-      cancelFeedbackTimer.current = null
-    }
     const action = confirmDialog.onConfirm
     setConfirmDialog(null)
     action()

@@ -1,5 +1,5 @@
-import { clickButton, expectAnyVisibleText, expectVisibleText, hasHorizontalOverflow, isReachable, resolveBrowserExecutable } from './browserQaHelpers.mjs'
-import { createBrowserQaSession, openSeededInfraBinder, assertNoConsoleErrors, openPrimaryWorkspace, openMobileNavigationItem } from './browserQaScenarios.mjs'
+import { awaitDownload, clickButton, expectAnyVisibleText, expectVisibleText, hasHorizontalOverflow, isReachable, resolveBrowserExecutable } from './browserQaHelpers.mjs'
+import { assertNoConsoleErrors, createBrowserQaSession, openMobileNavigationItem, openPrimaryWorkspace, openSeededInfraBinder, switchWorkspace } from './browserQaScenarios.mjs'
 
 const baseUrl = process.env.QA_BASE_URL ?? 'http://localhost:5174/'
 const executablePath = resolveBrowserExecutable()
@@ -57,9 +57,7 @@ try {
   await savedAssetDoc.getByText('Current', { exact: true }).waitFor({ state: 'visible', timeout: 10_000 })
   await savedAssetDoc.getByRole('button', { name: 'Copy Markdown', exact: true }).click()
   await expectVisibleText(page, 'Saved document copied')
-  const docDownload = page.waitForEvent('download', { timeout: 10_000 })
-  await savedAssetDoc.getByTestId('download-saved-document').click()
-  await docDownload
+  await awaitDownload(page, () => savedAssetDoc.getByTestId('download-saved-document').click())
   await savedAssetDoc.getByTestId('regenerate-saved-document').click()
   await page.getByTestId('regeneration-preview').waitFor({ state: 'visible', timeout: 10_000 })
   await expectVisibleText(page, 'Regeneration preview')
@@ -77,13 +75,9 @@ try {
   await clickButton(page, 'Pack Builder')
   await page.getByTestId('pack-template-select').selectOption('tpl-pack-handover')
   await expectVisibleText(page, 'Active template')
-  const zipDownload = page.waitForEvent('download')
-  await page.getByTestId('generate-zip-pack').click()
-  await zipDownload
+  await awaitDownload(page, () => page.getByTestId('generate-zip-pack').click())
   await expectVisibleText(page, 'ZIP downloaded')
-  const staticSiteDownload = page.waitForEvent('download')
-  await page.getByTestId('generate-static-site').click()
-  await staticSiteDownload
+  await awaitDownload(page, () => page.getByTestId('generate-static-site').click())
   await expectVisibleText(page, 'Static site ZIP downloaded')
 
   await clickButton(page, 'Documentation Center')
@@ -105,9 +99,7 @@ try {
   await page.locator('article').filter({ hasText: 'Live Markdown preview' }).getByText('IP: 192.168.40.22', { exact: false }).waitFor({ state: 'visible', timeout: 10_000 })
   await clickButton(page, 'Settings')
   await clickButton(page, 'Templates & tags')
-  const templateDownload = page.waitForEvent('download')
-  await clickButton(page, 'Export custom templates JSON')
-  const exportedTemplates = await templateDownload
+  const exportedTemplates = await awaitDownload(page, () => clickButton(page, 'Export custom templates JSON'))
   if (!exportedTemplates.suggestedFilename().includes('templates')) {
     throw new Error(`Unexpected custom templates export filename: ${exportedTemplates.suggestedFilename()}`)
   }
@@ -122,7 +114,7 @@ try {
   await page.getByPlaceholder('Search templates...').fill('QA imported pack template')
   await expectVisibleText(page, 'QA imported pack template')
 
-  await page.locator('header select').selectOption('ws-nova')
+  await switchWorkspace(page, 'ws-nova')
   await clickButton(page, 'Search')
   await page.getByPlaceholder('Search active workspace...').fill('Asset fiche - ast-acme-lpmag02')
   await expectVisibleText(page, 'No Nova Accountancy results')

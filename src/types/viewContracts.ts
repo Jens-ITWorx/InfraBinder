@@ -26,8 +26,9 @@ export type AttachmentHandlers = {
 export type ProcedureRunHandlers = {
   onStartRun: (procedure: Procedure) => ProcedureRun
   onUpdateStep: (run: ProcedureRun, stepId: string, patch: Partial<Pick<ProcedureRunStep, 'status' | 'notes'>>) => void
-  onCompleteRun: (run: ProcedureRun, verificationNotes: string) => void
-  onCancelRun: (run: ProcedureRun, runNotes: string) => void
+  /** Both return false when the run was not saved, so the typed notes can stay. */
+  onCompleteRun: (run: ProcedureRun, verificationNotes: string, confirmedOpenSteps?: boolean) => boolean
+  onCancelRun: (run: ProcedureRun, runNotes: string) => boolean
   onExportRun: (run: ProcedureRun) => void
 }
 

@@ -1,38 +1,63 @@
 import type { LocalFirstData } from '../types/dataContracts'
 import { migrateLegacyAttachmentFiles } from './attachmentBlobStore'
-import { scopedStorageName } from './browserStorageScope'
-import { createDemoSeedData } from './demoSeed'
+import { claimStore, readStoreOwners, scopeForIdentity, scopedStorageName, type BrowserStorageScope, type SharedStore, type StorageIdentity } from './browserStorageScope'
+import { loadImportSnapshots, saveImportSnapshots } from './importSnapshotStore'
 import { normalizeInfraData } from './repositoryNormalization'
-import { loadAppSettings, saveAppSettings, settingsForScope, SETTINGS_STORAGE_KEY } from './settings'
+import { loadAppSettings, saveAppSettings, snapshotsForScope, SETTINGS_STORAGE_KEY } from './settings'
 import { createBrowserStorage, DATA_STORAGE_KEY } from './storage'
 import { purgeWorkspaceData } from './workspaceInjection'
+import { HOMELAB_WORKSPACE_ID } from './restrictedWorkspaceId'
 
-let migration: Promise<void> | undefined
 
-/** Called only for a verified regular (non-demo, non-Homelab) session. */
-export function prepareAuthenticatedBrowserStorage() {
-  migration ??= migrateBrowserProfile().catch((error) => {
-    migration = undefined
-    throw error
-  })
-  return migration
+export type AccountStorePlan = {
+  scope: BrowserStorageScope
+  /** A store from before accounts were kept apart, whose owner only the user knows. */
+  earlier?: { source: SharedStore; workspaceCount: number }
 }
 
-async function migrateBrowserProfile() {
-  const target = createBrowserStorage('authenticated')
-  if (await target.get(DATA_STORAGE_KEY)) return
-  const legacy = await createBrowserStorage('homelab').get<LocalFirstData>(DATA_STORAGE_KEY)
-  const data = legacy ? purgeWorkspaceData(normalizeInfraData(legacy), 'ws-homelab') : createDemoSeedData()
-  const oldSettings = loadAppSettings('homelab')
-  const settings = settingsForScope(oldSettings, 'authenticated')
-  const originalAttachments = [legacy, ...oldSettings.importSnapshots.map((snapshot) => snapshot.payload)]
-    .flatMap((payload) => payload?.attachments ?? [])
-  const restrictedIds = new Set(originalAttachments.filter((item) => item.workspaceId === 'ws-homelab').map((item) => item.id))
-  const permittedIds = new Set(originalAttachments.filter((item) => item.workspaceId !== 'ws-homelab' && !restrictedIds.has(item.id)).map((item) => item.id))
-  await migrateLegacyAttachmentFiles(permittedIds)
-  if (localStorage.getItem(SETTINGS_STORAGE_KEY) && !localStorage.getItem(scopedStorageName(SETTINGS_STORAGE_KEY, 'authenticated'))) {
-    saveAppSettings(settings, 'authenticated')
+/** Decides which local store a verified account uses, and whether the user must choose first. */
+export async function planAccountStore(identity: StorageIdentity): Promise<AccountStorePlan> {
+  const scope = scopeForIdentity(identity)
+  if (scope === 'homelab') claimStore('homelab', identity)
+  if (!scope.startsWith('account-')) return { scope }
+  if (await createBrowserStorage(scope).get(DATA_STORAGE_KEY)) return { scope }
+  const owners = readStoreOwners()
+  for (const source of ['authenticated', 'homelab'] as const) {
+    if (owners[source] || (source === 'homelab' && owners.homelabCopiedBy)) continue
+    const data = await createBrowserStorage(source).get<LocalFirstData>(DATA_STORAGE_KEY)
+    if (!data) continue
+    const workspaceCount = data.workspaces.filter((item) => item.id !== HOMELAB_WORKSPACE_ID && !item.archivedAt).length
+    if (workspaceCount) return { scope, earlier: { source, workspaceCount } }
   }
-  // A concurrent tab may already be editing the new copy.
-  await target.initialize(DATA_STORAGE_KEY, data)
+  return { scope }
+}
+
+/** Connects the account to the earlier store and returns the scope it uses from now on. */
+export async function adoptEarlierStore(identity: StorageIdentity, source: SharedStore): Promise<BrowserStorageScope> {
+  if (source === 'homelab') {
+    const scope = scopeForIdentity(identity)
+    await copyWithoutHomelab(scope)
+    claimStore('homelabCopiedBy', identity)
+    return scope
+  }
+  claimStore('authenticated', identity)
+  return scopeForIdentity(identity)
+}
+
+async function copyWithoutHomelab(targetScope: BrowserStorageScope) {
+  const source = createBrowserStorage('homelab')
+  const target = createBrowserStorage(targetScope)
+  const legacy = await source.get<LocalFirstData>(DATA_STORAGE_KEY)
+  if (!legacy) return
+  const snapshots = await loadImportSnapshots('homelab')
+  const attachments = [legacy, ...snapshots.map((snapshot) => snapshot.payload)].flatMap((payload) => payload.attachments ?? [])
+  const restricted = new Set(attachments.filter((item) => item.workspaceId === HOMELAB_WORKSPACE_ID).map((item) => item.id))
+  const permitted = new Set(attachments.filter((item) => !restricted.has(item.id)).map((item) => item.id))
+  await migrateLegacyAttachmentFiles(permitted, targetScope)
+  if (localStorage.getItem(SETTINGS_STORAGE_KEY) && !localStorage.getItem(scopedStorageName(SETTINGS_STORAGE_KEY, targetScope))) {
+    saveAppSettings(loadAppSettings('homelab'), targetScope)
+    await saveImportSnapshots(snapshotsForScope(snapshots, targetScope), targetScope)
+  }
+  // Expecting revision 0 leaves a copy that another tab already edits alone.
+  await target.compareAndSet(DATA_STORAGE_KEY, purgeWorkspaceData(normalizeInfraData(legacy), HOMELAB_WORKSPACE_ID), 0)
 }

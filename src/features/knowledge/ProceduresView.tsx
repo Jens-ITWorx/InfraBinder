@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import type { CommandSnippet, Procedure, ProcedureRun, Workspace } from '../../types'
 import type { LocalFirstData } from '../../types/dataContracts'
 import { EmptyState } from '../../components/panels/EmptyState'
@@ -9,8 +9,10 @@ import {
   type ObjectListGroup,
 } from '../../components/objectDetail/ObjectDetailPrimitives'
 import type { AttachmentHandlers, CommandSnippetHandlers, LifecycleHandlers, ProcedureRunHandlers } from '../../types/viewContracts'
+import type { ObjectFocus } from '../../lib/objectFocus'
 import { CommandLibraryPanel } from './CommandLibraryPanel'
 import { ProcedureDetail } from './ProcedureDetail'
+import { useObjectFocus } from '../shared/useObjectFocus'
 
 type ProceduresViewProps = {
   workspace: Workspace
@@ -26,7 +28,8 @@ type ProceduresViewProps = {
   attachmentHandlers: AttachmentHandlers
   procedureRunHandlers: ProcedureRunHandlers
   commandSnippetHandlers: CommandSnippetHandlers
-  focusObjectId?: string
+  objectFocus?: ObjectFocus
+  snippetFocus?: ObjectFocus
 }
 
 export function ProceduresView({
@@ -43,16 +46,15 @@ export function ProceduresView({
   attachmentHandlers,
   procedureRunHandlers,
   commandSnippetHandlers,
-  focusObjectId,
+  objectFocus,
+  snippetFocus,
 }: ProceduresViewProps) {
   const [selectedId, setSelectedId] = useState(procedures[0]?.id ?? '')
   const selected = procedures.find((procedure) => procedure.id === selectedId) ?? procedures[0]
   const groups = useMemo(() => procedureGroups(procedures), [procedures])
   const averageQuality = procedures.length ? procedures.reduce((sum, procedure) => sum + procedure.qualityScore, 0) / procedures.length : 0
   const completedRuns = runs.filter((run) => run.status === 'completed').length
-  useEffect(() => {
-    if (focusObjectId && procedures.some((procedure) => procedure.id === focusObjectId)) setSelectedId(focusObjectId)
-  }, [focusObjectId, procedures])
+  useObjectFocus(objectFocus, procedures, setSelectedId)
   return (
     <div className="space-y-5">
       <SplitObjectView
@@ -65,12 +67,12 @@ export function ProceduresView({
         emptyListText="No procedures documented yet."
         selectedId={selected?.id}
         getId={(procedure) => procedure.id}
-        renderRow={(procedure) => <ObjectRow title={procedure.title} meta={`${procedure.category} - ${procedure.steps.length} steps`} badge="procedure" quality={procedure.qualityScore} selected={procedure.id === selected?.id} />}
+        renderRow={(procedure) => <ObjectRow type="Procedure" title={procedure.title} meta={`${procedure.category} - ${procedure.steps.length} steps`} quality={procedure.qualityScore} selected={procedure.id === selected?.id} />}
         onSelect={setSelectedId}
         onAdd={onCreate}
-        detail={selected ? <ProcedureDetail procedure={selected} data={data} runs={runs.filter((run) => run.procedureId === selected.id)} onEdit={onEdit} onArchive={onArchive} onDelete={onDelete} lifecycle={lifecycle} attachmentHandlers={attachmentHandlers} procedureRunHandlers={procedureRunHandlers} /> : <EmptyState text="No procedures documented yet. Add repeatable support steps so handovers and runbooks stay useful." />}
+        detail={selected ? <ProcedureDetail procedure={selected} data={data} runs={runs.filter((run) => run.procedureId === selected.id)} onEdit={onEdit} onArchive={onArchive} onDelete={onDelete} lifecycle={lifecycle} attachmentHandlers={attachmentHandlers} procedureRunHandlers={procedureRunHandlers} /> : <EmptyState text="No procedures documented yet. Add repeatable support steps so handovers and runbooks stay useful." action={<button type="button" className="ib-primary-button" onClick={onCreate}>Add procedure</button>} />}
       />
-      <CommandLibraryPanel workspace={workspace} data={data} snippets={commandSnippets} selectedProcedureId={selected?.id} handlers={commandSnippetHandlers} />
+      <CommandLibraryPanel workspace={workspace} data={data} snippets={commandSnippets} selectedProcedureId={selected?.id} snippetFocus={snippetFocus} handlers={commandSnippetHandlers} />
     </div>
   )
 }

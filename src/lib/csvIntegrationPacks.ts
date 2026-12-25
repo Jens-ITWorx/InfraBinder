@@ -1,6 +1,7 @@
 import type { LocalFirstData } from '../types/dataContracts'
 import { byWorkspace } from './workspaceSelectors'
 import { escapeCsvCell } from './csv'
+import { connectedPort, isPort, portName } from './networkPorts'
 
 export type CsvPackFile = {
   name: string
@@ -19,7 +20,7 @@ const templateFiles: CsvPackFile[] = [
     name: 'assets_template.csv',
     content: rows([
       ['name', 'assetType', 'brand', 'model', 'serialNumber', 'assetTag', 'status', 'site', 'location', 'ipAddress', 'macAddress', 'notes'],
-      ['Example laptop', 'laptop', 'Example brand', 'Example model', 'SERIAL-123', 'ASSET-123', 'active', 'Main site', 'Office 1', '192.0.2.10', '00:00:5E:00:53:AF', 'Non-secret support notes only'],
+      ['Example laptop', 'laptop', 'Example brand', 'Example model', 'SERIAL-123', 'ASSET-123', 'in_use', 'Main site', 'Office 1', '192.0.2.10', '00:00:5E:00:53:AF', 'Non-secret support notes only'],
     ]),
   },
   {
@@ -37,10 +38,17 @@ const templateFiles: CsvPackFile[] = [
     ]),
   },
   {
+    name: 'locations_template.csv',
+    content: rows([
+      ['name', 'site', 'type', 'floor', 'room', 'notes'],
+      ['Office 1', 'Main site', 'office room', '1', '1.02', 'Import sites first; non-secret location notes'],
+    ]),
+  },
+  {
     name: 'services_template.csv',
     content: rows([
       ['name', 'purpose', 'criticality', 'owner', 'dependencies', 'escalation', 'notes'],
-      ['Example service', 'Describe business purpose', 'standard', 'Service owner', 'Dependency names', 'Escalation path', 'Non-secret service notes'],
+      ['Example service', 'Describe business purpose', 'medium', 'Service owner', 'Dependency names', 'Escalation path', 'Non-secret service notes'],
     ]),
   },
   {
@@ -87,6 +95,10 @@ export function buildCsvTemplatePack(): CsvPack {
 export function buildWorkspaceCsvExportPack(data: LocalFirstData, workspaceId: string): CsvPack {
   const workspace = data.workspaces.find((item) => item.id === workspaceId)
   if (!workspace) throw new Error('Workspace not found')
+  // Ids work when the file returns to this workspace, names when it goes to another one.
+  const nameOf = (items: { id: string; name: string }[], id?: string) => items.find((item) => item.id === id)?.name ?? ''
+  const namesOf = (items: { id: string; name: string }[], ids: string[]) => ids.map((id) => nameOf(items, id)).filter(Boolean).join('; ')
+  const place = (item: { siteId?: string; locationId?: string }) => [item.siteId, nameOf(data.sites, item.siteId), item.locationId, nameOf(data.locations, item.locationId)]
 
   return {
     title: `${workspace.name} CSV integration export`,
@@ -96,7 +108,7 @@ export function buildWorkspaceCsvExportPack(data: LocalFirstData, workspaceId: s
       {
         name: 'assets.csv',
         content: rows([
-          ['id', 'name', 'assetType', 'brand', 'model', 'serialNumber', 'assetTag', 'status', 'siteId', 'locationId', 'ipAddress', 'macAddress', 'notes'],
+          ['id', 'name', 'assetType', 'brand', 'model', 'serialNumber', 'assetTag', 'status', 'siteId', 'site', 'locationId', 'location', 'assignedUser', 'ipAddress', 'macAddress', 'notes'],
           ...byWorkspace(data.assets, workspaceId).map((asset) => [
             asset.id,
             asset.name,
@@ -106,8 +118,8 @@ export function buildWorkspaceCsvExportPack(data: LocalFirstData, workspaceId: s
             asset.serialNumber,
             asset.assetTag,
             asset.status,
-            asset.siteId,
-            asset.locationId,
+            ...place(asset),
+            data.users.find((user) => user.id === asset.assignedUserId)?.username,
             asset.ipAddress,
             asset.macAddress,
             asset.notes,
@@ -117,7 +129,7 @@ export function buildWorkspaceCsvExportPack(data: LocalFirstData, workspaceId: s
       {
         name: 'users.csv',
         content: rows([
-          ['id', 'displayName', 'username', 'department', 'role', 'email', 'siteId', 'locationId', 'accessNotes', 'supportNotes'],
+          ['id', 'displayName', 'username', 'department', 'role', 'email', 'siteId', 'site', 'locationId', 'location', 'accessNotes', 'supportNotes'],
           ...byWorkspace(data.users, workspaceId).map((user) => [
             user.id,
             user.displayName,
@@ -125,8 +137,7 @@ export function buildWorkspaceCsvExportPack(data: LocalFirstData, workspaceId: s
             user.department,
             user.role,
             user.email,
-            user.siteId,
-            user.locationId,
+            ...place(user),
             user.accessNotes,
             user.supportNotes,
           ]),
@@ -137,6 +148,22 @@ export function buildWorkspaceCsvExportPack(data: LocalFirstData, workspaceId: s
         content: rows([
           ['id', 'name', 'type', 'address', 'primaryContact', 'notes'],
           ...byWorkspace(data.sites, workspaceId).map((site) => [site.id, site.name, site.type, site.address, site.primaryContact, site.notes]),
+        ]),
+      },
+      {
+        name: 'locations.csv',
+        content: rows([
+          ['id', 'name', 'siteId', 'site', 'type', 'floor', 'room', 'notes'],
+          ...byWorkspace(data.locations, workspaceId).map((location) => [
+            location.id,
+            location.name,
+            location.siteId,
+            nameOf(data.sites, location.siteId),
+            location.type,
+            location.floor,
+            location.room,
+            location.notes,
+          ]),
         ]),
       },
       {
@@ -175,7 +202,7 @@ export function buildWorkspaceCsvExportPack(data: LocalFirstData, workspaceId: s
       {
         name: 'network_objects.csv',
         content: rows([
-          ['id', 'name', 'networkType', 'status', 'vlanId', 'cidr', 'siteId', 'locationId', 'notes'],
+          ['id', 'name', 'networkType', 'status', 'vlanId', 'cidr', 'gateway', 'dhcpEnabled', 'dnsName', 'ipAddress', 'macAddress', 'parent', 'portLabel', 'connectedTo', 'siteId', 'site', 'locationId', 'location', 'linkedAssets', 'linkedServices', 'linkedLocations', 'description', 'notes'],
           ...byWorkspace(data.networkObjects, workspaceId).map((item) => [
             item.id,
             item.name,
@@ -183,9 +210,36 @@ export function buildWorkspaceCsvExportPack(data: LocalFirstData, workspaceId: s
             item.status,
             item.vlanId,
             item.cidr,
-            item.siteId,
-            item.locationId,
+            item.gateway,
+            item.dhcpEnabled ? 'yes' : '',
+            item.dnsName,
+            item.ipAddress,
+            item.macAddress,
+            nameOf(data.networkObjects, item.parentNetworkObjectId),
+            item.portLabel,
+            cableEnd(data, item),
+            ...place(item),
+            namesOf(data.assets, item.linkedAssetIds),
+            namesOf(data.services, item.linkedServiceIds),
+            namesOf(data.locations, item.linkedLocationIds),
+            item.description,
             item.notes,
+          ]),
+        ]),
+      },
+      {
+        name: 'ip_records.csv',
+        content: rows([
+          ['id', 'ipAddress', 'status', 'subnet', 'asset', 'networkObject', 'services', 'notes'],
+          ...byWorkspace(data.ipAddressRecords, workspaceId).map((record) => [
+            record.id,
+            record.ipAddress,
+            record.status,
+            nameOf(data.networkObjects, record.subnetId),
+            nameOf(data.assets, record.linkedAssetId),
+            nameOf(data.networkObjects, record.linkedNetworkObjectId),
+            namesOf(data.services, record.linkedServiceIds),
+            record.notes,
           ]),
         ]),
       },
@@ -206,6 +260,11 @@ export function buildWorkspaceCsvExportPack(data: LocalFirstData, workspaceId: s
       },
     ],
   }
+}
+
+function cableEnd(data: LocalFirstData, item: LocalFirstData['networkObjects'][number]) {
+  const farEnd = isPort(item) && connectedPort(data.networkObjects, item)
+  return farEnd ? portName(data.networkObjects, farEnd) : ''
 }
 
 function rows(values: unknown[][]) {

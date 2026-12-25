@@ -30,6 +30,12 @@ const allowedPlaceholders = new Set([
   'review.status',
 ])
 
+/** A template without listed scopes fits every scope. */
+export const templateSupportsScope = (template: Template, scope: string) => {
+  const scopes = template.content.markdownDocument?.supportedScopes ?? []
+  return !scopes.length || scopes.includes(scope)
+}
+
 const htmlOrScript = /<\/?[a-z][\s\S]*>|javascript:/i
 const placeholderPattern = /\{\{\s*([^}]+?)\s*\}\}/g
 

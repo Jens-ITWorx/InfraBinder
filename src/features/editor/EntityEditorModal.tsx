@@ -60,6 +60,6 @@ export function EntityEditorModal({
     case 'rack':
       return <RackForm mode={editor.mode} item={editor.item} {...context} onSave={onSaveRack} />
     case 'rackUnit':
-      return <RackUnitForm mode={editor.mode} item={editor.item} {...context} onSave={onSaveRackUnit} />
+      return <RackUnitForm mode={editor.mode} item={editor.item} rackId={editor.rackId} {...context} onSave={onSaveRackUnit} />
   }
 }

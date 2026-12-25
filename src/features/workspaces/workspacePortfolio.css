@@ -1,25 +1,27 @@
 .ib-portfolio-header {
+  --ib-plate-tone: var(--ib-primary);
+  margin-bottom: 0;
+  position: relative;
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 1.5rem 2rem;
-  padding: clamp(1.25rem, 3vw, 2.3rem);
-  border: 1px solid #3b4066;
-  border-radius: var(--ib-radius-lg);
-  background: linear-gradient(115deg, #1d2138 10%, #30335c 74%, #393760);
-  color: #fff;
+  gap: 1.25rem 2rem;
+  padding: 0.5rem 0 1.25rem;
+  color: var(--ib-text);
 }
 .ib-portfolio-header h1 {
-  font-size: clamp(1.9rem, 3vw, 2.6rem);
-  font-weight: 650;
-  line-height: 1.1;
-  letter-spacing: -.05em;
+  font-family: var(--font-display);
+  font-size: clamp(1.75rem, 2.3vw, 2.35rem);
+  font-weight: 460;
+  line-height: 1.05;
+  letter-spacing: -.03em;
+  color: var(--ib-text-strong);
 }
 .ib-portfolio-header p {
-  margin: .5rem 0 1.25rem;
-  color: #dee0ef;
-  font-size: .88rem;
+  margin: .4rem 0 1rem;
+  color: var(--ib-text-soft);
+  font-size: .84rem;
 }
 .ib-portfolio-totals, .ib-portfolio-inventory {
   display: grid;
@@ -34,12 +36,16 @@
 }
 .ib-portfolio-totals > div {
   padding-inline-start: 1rem;
-  border-inline-start: 1px solid #636686;
+  border-inline-start: 1px solid var(--ib-hairline);
 }
-.ib-portfolio-totals dt { color: #dee0ef; font-size: .8rem; }
+.ib-portfolio-totals dt {
+  color: var(--ib-text-soft);
+  font-size: .75rem;
+}
 .ib-portfolio-totals dd {
   font-size: clamp(1.55rem, 2.5vw, 2.2rem);
-  font-weight: 550;
+  font-weight: 440;
+  color: var(--ib-text-strong);
   line-height: 1.15;
   font-variant-numeric: tabular-nums;
 }
@@ -51,7 +57,7 @@
   gap: .65rem;
   margin-block: 1.2rem .85rem;
   font-size: .875rem;
-  font-weight: 600;
+  font-weight: 460;
   color: var(--ib-text);
 }
 .ib-portfolio-tools label {
@@ -73,41 +79,78 @@
   font-weight: 400;
 }
 .ib-portfolio-card {
-  --ib-workspace-color: var(--ib-primary-strong);
+  --ib-workspace-color: var(--ib-primary);
+  position: relative;
   display: flex;
   flex-direction: column;
   min-width: 0;
   overflow: hidden;
   border: 1px solid var(--ib-border);
-  border-radius: var(--ib-radius-lg);
-  background: var(--ib-surface);
+  border-radius: var(--ib-radius-md);
+  background:
+    linear-gradient(90deg, transparent 6%, var(--ib-edge-light) 26%, transparent 64%) top / 100% 1px no-repeat,
+    var(--ib-surface);
   box-shadow: var(--ib-shadow-card);
+  transition: border-color 160ms ease, box-shadow 180ms ease;
 }
-.ib-portfolio-card[data-workspace-type="internal"] { --ib-workspace-color: var(--ib-success); }
-.ib-portfolio-card[data-workspace-type="lab"] { --ib-workspace-color: var(--ib-info); }
+.ib-portfolio-card:hover {
+  border-color: color-mix(in srgb, var(--ib-workspace-color) 46%, var(--ib-border-strong));
+}
+.ib-portfolio-card[data-workspace-type="internal"] { --ib-workspace-color: var(--ib-hue-asset); }
+.ib-portfolio-card[data-workspace-type="lab"] { --ib-workspace-color: var(--ib-hue-network); }
 .ib-portfolio-card::before, .ib-portfolio-card::after { content: none; }
+
+/* Tactile binder spine along the left edge of each workspace dossier */
+.ib-portfolio-spine {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 11px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1.45rem;
+  border-right: 1px solid var(--ib-border-soft);
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--ib-workspace-color) 28%, var(--ib-spine-bg)) 0%, var(--ib-spine-bg) 100%);
+  pointer-events: none;
+}
+
+.ib-portfolio-spine span {
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--ib-spine-hole);
+  box-shadow: inset 0 1px 1px rgb(0 0 0 / 0.45), 0 0 0 1px color-mix(in srgb, var(--ib-workspace-color) 32%, transparent);
+  transition: background-color 160ms ease, box-shadow 160ms ease;
+}
+
+.ib-portfolio-card[data-current="true"] .ib-portfolio-spine,
+.ib-portfolio-card:hover .ib-portfolio-spine {
+  border-right-color: color-mix(in srgb, var(--ib-workspace-color) 42%, var(--ib-border));
+}
+
+.ib-portfolio-card[data-current="true"] .ib-portfolio-spine span {
+  background: var(--ib-workspace-color);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--ib-workspace-color) 65%, transparent);
+}
+
 .ib-portfolio-card h2 {
   overflow-wrap: anywhere;
-  font-size: 1.15rem;
-  font-weight: 650;
-  letter-spacing: -.035em;
+  font-size: 1.18rem;
+  font-weight: 560;
+  letter-spacing: -.025em;
   line-height: 1.3;
   color: var(--ib-text-strong);
 }
 .ib-portfolio-type {
-  font: 500 .64rem/1.5 var(--font-geist-mono);
-  text-transform: uppercase;
-  letter-spacing: .075em;
+  font-size: .75rem;
   color: var(--ib-text-muted);
 }
 .ib-portfolio-icon {
-  display: grid;
-  place-items: center;
-  flex-shrink: 0;
-  width: 2.75rem;
-  height: 2.75rem;
-  border-radius: .75rem;
-  background: color-mix(in srgb, var(--ib-workspace-color) 11%, var(--ib-surface));
+  display: inline-block;
+  margin-right: 0.45rem;
+  vertical-align: -0.15em;
   color: var(--ib-workspace-color);
 }
 .ib-portfolio-description, .ib-portfolio-note {
@@ -125,10 +168,10 @@
   padding-block: .7rem;
 }
 .ib-portfolio-inventory dt { font-size: .75rem; color: var(--ib-text-muted); }
-.ib-portfolio-inventory dd { color: var(--ib-text-strong); font-size: 1.1rem; font-weight: 650; }
+.ib-portfolio-inventory dd { color: var(--ib-text-strong); font-size: 1.1rem; font-weight: 480; }
 .ib-portfolio-note { display: flex; align-items: baseline; gap: .5rem; margin-top: .85rem; }
 .ib-portfolio-note svg { flex-shrink: 0; align-self: flex-start; margin-top: .15rem; }
-.ib-portfolio-card-footer { background: var(--ib-surface-low); border-top: 1px solid var(--ib-border-soft); }
+.ib-portfolio-card-footer { background: transparent; border-top: 1px solid var(--ib-border-soft); padding-left: 11px; }
 .ib-portfolio-card-footer button {
   display: flex;
   align-items: center;
@@ -138,7 +181,7 @@
   padding-inline: 1.2rem;
   color: var(--ib-primary-strong);
   font-size: .85rem;
-  font-weight: 600;
+  font-weight: 460;
 }
 .ib-portfolio-card-footer button:hover { background: var(--ib-primary-subtle); }
 .ib-portfolio-card-footer button:focus-visible { outline-offset: -4px; }
@@ -147,4 +190,65 @@
   .ib-portfolio-totals > div:first-child { padding-inline-start: 0; border: 0; }
   .ib-portfolio-tools label { width: 100%; }
   .ib-portfolio-tools input { width: 100%; }
+}
+
+.ib-portfolio-health-block {
+  margin-top: 0.85rem;
+}
+
+.ib-portfolio-attention {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  margin-top: 0;
+  font-size: 0.78rem;
+  color: var(--ib-text-strong);
+  font-variant-numeric: tabular-nums;
+}
+
+.ib-portfolio-health-track {
+  margin-top: 0.45rem;
+  height: 3px;
+  width: 100%;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--ib-surface-raised);
+}
+
+.ib-portfolio-health-track > span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--ib-signal);
+  transition: width 320ms var(--ib-ease);
+}
+
+.ib-portfolio-health-block[data-state="watch"] .ib-portfolio-health-track > span {
+  background: var(--ib-warning);
+}
+
+.ib-portfolio-health-block[data-state="attention"] .ib-portfolio-health-track > span {
+  background: var(--ib-danger);
+}
+
+.ib-portfolio-attention[data-state="watch"] > span:nth-child(2),
+.ib-portfolio-attention[data-state="attention"] > span:nth-child(2) {
+  color: var(--ib-warning-strong);
+}
+
+.ib-portfolio-attention-health {
+  border-left: 1px solid var(--ib-hairline);
+  padding-left: 0.55rem;
+  color: var(--ib-text-soft);
+}
+
+
+.ib-pin[aria-pressed=true], .ib-pin:hover { color: var(--ib-primary); }
+.ib-portfolio-card[data-current=true] { border-color: color-mix(in srgb, var(--ib-workspace-color) 55%, var(--ib-border)); }
+.ib-compact-workspaces { display: grid; gap: .5rem; }
+.ib-compact-workspaces :is(.ib-portfolio-description,.ib-portfolio-note,.ib-portfolio-health-track) { display:none; }
+.ib-compact-workspaces .ib-portfolio-card > div:nth-child(2) { padding: .6rem 1rem .6rem 1.4rem; }
+@media(min-width: 1150px) {
+  .ib-compact-workspaces .ib-portfolio-card > div:nth-child(2) { display:grid; grid-template-columns: 2fr 2fr 1fr; align-items:center; gap:1rem; }
+  .ib-compact-workspaces .ib-portfolio-card dl, .ib-compact-workspaces .ib-portfolio-health-block { margin:0; border:0; padding:0; }
 }

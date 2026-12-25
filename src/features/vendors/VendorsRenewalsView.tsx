@@ -86,9 +86,9 @@ export function VendorsRenewalsView({
         description={`Commercial support metadata, licenses and contracts inside ${workspace.name}. No license keys or credentials are stored.`}
         action={<VendorCreateActions onCreateVendor={onCreateVendor} onCreateLicense={onCreateLicense} onCreateContract={onCreateContract} />}
       />
-      <VendorRenewalStats scoped={scoped} renewalAttention={renewalSummary.actionRequired} />
-      <VendorRenewalTabs tab={tab} onTabChange={setTab} />
-      {tab !== 'renewals' && <VendorCommercialTabContent tab={tab} workspace={workspace} data={data} scoped={scoped} objectFocus={objectFocus} onEditVendor={onEditVendor} onArchiveVendor={onArchiveVendor} onDeleteVendor={onDeleteVendor} onEditLicense={onEditLicense} onArchiveLicense={onArchiveLicense} onDeleteLicense={onDeleteLicense} onEditContract={onEditContract} onArchiveContract={onArchiveContract} onDeleteContract={onDeleteContract} vendorLifecycle={vendorLifecycle} licenseLifecycle={licenseLifecycle} contractLifecycle={contractLifecycle} attachmentHandlers={attachmentHandlers} />}
+      <VendorRenewalStats scoped={scoped} renewalAttention={renewalSummary.actionRequired} renewalUrgent={renewalSummary.urgent} />
+      <VendorRenewalTabs tab={tab} onTabChange={setTab} counts={{ vendors: scoped.vendors.length, licenses: scoped.licenses.length, contracts: scoped.contracts.length, renewals: renewalSummary.total }} />
+      {tab !== 'renewals' && <VendorCommercialTabContent tab={tab} onCreate={{ vendors: onCreateVendor, licenses: onCreateLicense, contracts: onCreateContract }} workspace={workspace} data={data} scoped={scoped} objectFocus={objectFocus} onEditVendor={onEditVendor} onArchiveVendor={onArchiveVendor} onDeleteVendor={onDeleteVendor} onEditLicense={onEditLicense} onArchiveLicense={onArchiveLicense} onDeleteLicense={onDeleteLicense} onEditContract={onEditContract} onArchiveContract={onArchiveContract} onDeleteContract={onDeleteContract} vendorLifecycle={vendorLifecycle} licenseLifecycle={licenseLifecycle} contractLifecycle={contractLifecycle} attachmentHandlers={attachmentHandlers} />}
       {tab === 'renewals' && (
         <RenewalCalendarPanel
           workspaceName={workspace.name}

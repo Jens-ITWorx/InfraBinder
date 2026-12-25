@@ -1,5 +1,5 @@
-import { clickButton, downloadFromButton, expectVisibleText, hasHorizontalOverflow, isReachable, resolveBrowserExecutable, stopServer, waitForServer } from './browserQaHelpers.mjs'
-import { createBrowserQaSession, openSeededInfraBinder, assertNoConsoleErrors } from './browserQaScenarios.mjs'
+import { awaitDownload, clickButton, downloadFromButton, expectVisibleText, hasHorizontalOverflow, isReachable, resolveBrowserExecutable, stopServer, waitForServer } from './browserQaHelpers.mjs'
+import { assertNoConsoleErrors, createBrowserQaSession, openSeededInfraBinder, switchWorkspace } from './browserQaScenarios.mjs'
 import { unzipSync, strFromU8 } from 'fflate'
 import { mkdtemp, writeFile, readFile, mkdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -51,10 +51,7 @@ try {
   await attachmentSection.getByRole('button', { name: 'Save metadata' }).click()
   await expectVisibleText(page, 'Attachment metadata saved')
 
-  const [download] = await Promise.all([
-    page.waitForEvent('download'),
-    attachmentSection.getByRole('button', { name: 'Open', exact: true }).click(),
-  ])
+  const download = await awaitDownload(page, () => attachmentSection.getByRole('button', { name: 'Open', exact: true }).click())
   const attachmentDownload = download.suggestedFilename()
   const downloadedPath = join(downloadDir, 'opened-attachment.txt')
   await download.saveAs(downloadedPath)
@@ -94,7 +91,7 @@ try {
   await page.getByRole('button', { name: 'Archive attachment' }).click()
   await attachmentSection.getByText('No attachments yet.', { exact: true }).waitFor({ state: 'visible', timeout: 10_000 })
 
-  await page.locator('header select').selectOption('ws-nova')
+  await switchWorkspace(page, 'ws-nova')
   await clickByRole(page, 'button', 'Search')
   await page.getByPlaceholder('Search active workspace...').fill('qa-evidence')
   await expectVisibleText(page, 'No Nova Accountancy results')
@@ -104,7 +101,7 @@ try {
   const desktopOverflow = await hasHorizontalOverflow(page)
   await page.screenshot({ path: join(qaDir, 'desktop-attachment-flow.png'), fullPage: false })
 
-  await page.locator('header select').selectOption('ws-acme')
+  await switchWorkspace(page, 'ws-acme')
   await clickByRole(page, 'button', 'Assets')
   await attachmentSection.waitFor({ state: 'visible', timeout: 10_000 })
   await page.setViewportSize({ width: 390, height: 844 })

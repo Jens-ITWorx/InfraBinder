@@ -1,7 +1,6 @@
 import type { NetworkObjectType } from '../types'
+import { containsSecretValue } from './secretPatterns'
 
-export const forbiddenTextPattern = /\b(password|secret|token|api\s*key|apikey|private\s*key)\b/i
-export const ipv4Pattern = /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/
 export const macPattern = /^([0-9a-f]{2}[:-]){5}[0-9a-f]{2}$/i
 
 export function networkTypeLabel(type: NetworkObjectType) {
@@ -29,8 +28,7 @@ export function scopedIds<T extends { id: string; workspaceId: string; archivedA
 
 export function addSecretErrors(errors: Record<string, string>, values: Record<string, unknown>) {
   Object.entries(values).forEach(([field, value]) => {
-    const text = Array.isArray(value) ? value.join(' ') : String(value ?? '')
-    if (forbiddenTextPattern.test(text)) errors[field] = 'Remove password, secret, token or API key terms before saving.'
+    if (containsSecretValue(Array.isArray(value) ? value.join('\n') : value)) errors[field] = 'Remove password, secret, token or API key terms before saving.'
   })
 }
 

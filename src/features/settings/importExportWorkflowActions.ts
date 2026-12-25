@@ -16,6 +16,7 @@ import {
 import { importModeLabel } from './importMode'
 import { downloadCsvPack } from './settingsImportExportHelpers'
 import type { PendingJsonImport } from './settingsImportExportTypes'
+import type { ShowText } from '../../lib/transientText'
 
 type StatusHandler = (message: string, timeoutMs?: number) => void
 
@@ -110,7 +111,7 @@ export function buildJsonImportWorkflowActions({
   data: LocalFirstData
   importText: string
   pendingImport: PendingJsonImport | null
-  onImport: (payload: unknown, plan: ImportPlan) => ImportReport
+  onImport: (payload: unknown, plan: ImportPlan) => Promise<ImportReport>
   setImportError: (error: string) => void
   setImportText: (text: string) => void
   setPendingImport: (pendingImport: PendingJsonImport | null) => void
@@ -127,10 +128,16 @@ export function buildJsonImportWorkflowActions({
     }
   }
 
-  const confirmImport = () => {
+  const confirmImport = async () => {
     if (!pendingImport) return
-    const report = onImport(pendingImport.payload, { mode: pendingImport.mode, workspaceId: pendingImport.workspaceId })
-    setPendingImport({ ...pendingImport, report })
+    let report: ImportReport
+    try {
+      report = await onImport(pendingImport.payload, { mode: pendingImport.mode, workspaceId: pendingImport.workspaceId })
+    } catch (error) {
+      setPendingImport({ ...pendingImport, error: error instanceof Error ? error.message : 'Import failed' })
+      return
+    }
+    setPendingImport({ ...pendingImport, report, error: undefined })
     setImportText('')
     setImportError('')
     showExportStatus(`${importModeLabel(report.mode)} complete: ${report.importedCount} imported, ${report.skippedCount} skipped`)
@@ -157,7 +164,7 @@ export function buildCsvImportWorkflowActions({
   csvImportOptions,
   onImportCsv,
   setCsvMapping,
-  setCsvResult,
+  showCsvResult,
   setCsvText,
 }: {
   workspace: Workspace
@@ -169,32 +176,33 @@ export function buildCsvImportWorkflowActions({
   csvImportOptions: CsvImportOptions | undefined
   onImportCsv: (importType: CsvImportType, csv: string, workspaceId: string, profile: CsvImportProfile, options?: CsvImportOptions) => CsvImportReport
   setCsvMapping: (mapping: CsvFieldMapping | ((current: CsvFieldMapping) => CsvFieldMapping)) => void
-  setCsvResult: (result: string) => void
+  showCsvResult: ShowText
   setCsvText: (text: string) => void
 }) {
   const loadCsvFile = (file: File | undefined) => {
     readTextFile(file, (text) => {
       setCsvText(text)
       setCsvMapping({})
-    }, () => setCsvResult('Could not read selected CSV file'))
+    }, () => showCsvResult('Could not read selected CSV file', 'stay'))
   }
 
   const applyCsv = () => {
     if (!csvPreviewImportableRows) return
     const report = onImportCsv(effectiveCsvImportType, csvText, workspace.id, csvProfile, csvImportOptions)
-    setCsvResult(`CSV ${csvImportTypeLabel(report.importType)} import complete from ${csvImportProfileLabel(csvProfile)}: ${report.importedCount} imported, ${report.skippedCount} skipped, ${report.errorCount} errors`)
+    showCsvResult(`CSV ${csvImportTypeLabel(report.importType)} import complete from ${csvImportProfileLabel(csvProfile)}: ${report.importedCount} imported, ${report.skippedCount} skipped, ${report.errorCount} errors`, 2600)
     setCsvText('')
-    window.setTimeout(() => setCsvResult(''), 2600)
   }
 
   const suggestCsvMapping = () => {
     setCsvMapping(buildCsvMappingSuggestions(csvSourceHeaders, effectiveCsvImportType))
-    setCsvResult('Mapping suggestions applied')
-    window.setTimeout(() => setCsvResult(''), 1800)
+    showCsvResult('Mapping suggestions applied')
   }
 
-  const updateCsvMapping = (targetField: string, sourceHeader: string) => {
-    setCsvMapping((current) => ({ ...current, [targetField]: sourceHeader }))
+  const updateCsvMapping = (targetField: string, sourceHeader: string | undefined) => {
+    setCsvMapping((current) => {
+      const { [targetField]: _previous, ...rest } = current
+      return sourceHeader === undefined ? rest : { ...rest, [targetField]: sourceHeader }
+    })
   }
 
   return {

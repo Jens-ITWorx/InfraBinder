@@ -1,17 +1,19 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
-  AuthError,
   fetchAuthConfig,
   fetchSession,
   loginLocal as apiLoginLocal,
   loginEntraDemo,
   loginEntraWithToken,
   logout as apiLogout,
+  type AuthResult,
   type AuthServerConfig,
   type UserProfile,
 } from './authClient'
 import { acquireEntraIdToken, consumeEntraRedirectToken } from './msalClient'
 import { AuthContext, type AuthContextValue, type SessionState } from './authState'
+import { bootstrapSession, isSignOutEvent, rememberSession, signOutOf, type RememberedSession } from './offlineAccess'
+import { currentBrowserStorageScope } from '../lib/browserStorageScope'
 
 const DEMO_MODE_KEY = 'infrabinder-demo-mode'
 
@@ -19,6 +21,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<SessionState>({ status: 'loading' })
   const [serverConfig, setServerConfig] = useState<AuthServerConfig | null>(null)
   const [serverReachable, setServerReachable] = useState(true)
+  const [remembered, setRemembered] = useState<RememberedSession | null>(null)
+
+  const startSession = useCallback((result: AuthResult) => {
+    sessionStorage.removeItem(DEMO_MODE_KEY)
+    rememberSession(result)
+    setServerReachable(true)
+    setSession({ status: 'authenticated', identity: result.identity, profile: result.profile })
+  }, [])
 
   useEffect(() => {
     const compact = session.status === 'authenticated' && session.profile.preferences.compactView
@@ -46,8 +56,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           const idToken = await consumeEntraRedirectToken(config)
           if (idToken) {
             const result = await loginEntraWithToken(idToken)
-            sessionStorage.removeItem(DEMO_MODE_KEY)
-            if (!cancelled) setSession({ status: 'authenticated', identity: result.identity, profile: result.profile })
+            if (!cancelled) startSession(result)
             return
           }
         } catch {
@@ -64,48 +73,65 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return
       }
 
-      try {
-        const result = await fetchSession()
-        if (result.authenticated) {
-          if (!cancelled) setSession({ status: 'authenticated', identity: result.identity, profile: result.profile })
-          return
-        }
-      } catch (error) {
-        if (error instanceof AuthError && error.status !== 401) reachable = false
-      }
+      const result = await bootstrapSession({ fetchSession, logout: apiLogout })
       if (cancelled) return
-      setServerReachable((prev) => prev && reachable)
-
+      if (result.status === 'authenticated') return startSession(result)
+      if (result.status === 'unreachable') {
+        setServerReachable(false)
+        setRemembered(result.remembered)
+      }
       setSession({ status: 'unauthenticated' })
     }
     void bootstrap()
     return () => {
       cancelled = true
     }
+  }, [startSession])
+
+  // Signing out in one tab also closes the workspaces that are open in another.
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (isSignOutEvent(event)) setSession((current) => current.status === 'authenticated' ? { status: 'unauthenticated' } : current)
+    }
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
   }, [])
 
-  const loginLocal = useCallback(async (email: string, password: string) => {
-    const result = await apiLoginLocal(email, password)
+  const openOffline = useCallback(() => {
+    if (!remembered) return
     sessionStorage.removeItem(DEMO_MODE_KEY)
-    setServerReachable(true)
-    setSession({ status: 'authenticated', identity: result.identity, profile: result.profile })
-  }, [])
+    setSession({ status: 'authenticated', identity: remembered.identity, profile: remembered.profile, offline: true })
+  }, [remembered])
+
+  const reconnect = useCallback(async () => {
+    const result = await bootstrapSession({ fetchSession, logout: apiLogout })
+    if (result.status !== 'authenticated') return false
+    startSession(result)
+    return true
+  }, [startSession])
+
+  const offline = session.status === 'authenticated' && Boolean(session.offline)
+  useEffect(() => {
+    if (!offline) return
+    const onOnline = () => { void reconnect() }
+    window.addEventListener('online', onOnline)
+    return () => window.removeEventListener('online', onOnline)
+  }, [offline, reconnect])
+
+  const loginLocal = useCallback(async (email: string, password: string) => {
+    startSession(await apiLoginLocal(email, password))
+  }, [startSession])
 
   const loginEntra = useCallback(
     async (demoEmail?: string) => {
       if (serverConfig?.entraConfigured) {
         const idToken = await acquireEntraIdToken(serverConfig)
-        const result = await loginEntraWithToken(idToken)
-        sessionStorage.removeItem(DEMO_MODE_KEY)
-        setSession({ status: 'authenticated', identity: result.identity, profile: result.profile })
+        startSession(await loginEntraWithToken(idToken))
         return
       }
-      const email = demoEmail || ''
-      const result = await loginEntraDemo(email)
-      sessionStorage.removeItem(DEMO_MODE_KEY)
-      setSession({ status: 'authenticated', identity: result.identity, profile: result.profile })
+      startSession(await loginEntraDemo(demoEmail || ''))
     },
-    [serverConfig],
+    [serverConfig, startSession],
   )
 
   const enterDemo = useCallback(() => {
@@ -115,11 +141,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(async () => {
     if (session.status === 'authenticated') {
-      try {
-        await apiLogout()
-      } catch (error) {
-        if (!(error instanceof AuthError && error.status === 401)) throw error
-      }
+      await signOutOf(apiLogout)
+      setRemembered(null)
+      // Restricted records do not stay behind for the next person at this browser.
+      const { clearRestrictedWorkspace } = await import('../lib/restrictedWorkspace')
+      await clearRestrictedWorkspace(currentBrowserStorageScope())
     }
     sessionStorage.removeItem(DEMO_MODE_KEY)
     setSession({ status: 'unauthenticated' })
@@ -144,10 +170,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       loginLocal,
       loginEntra,
       enterDemo,
+      remembered,
+      openOffline,
+      reconnect,
       signOut,
       setProfile,
     }
-  }, [session, serverConfig, serverReachable, loginLocal, loginEntra, enterDemo, signOut, setProfile])
+  }, [session, serverConfig, serverReachable, loginLocal, loginEntra, enterDemo, remembered, openOffline, reconnect, signOut, setProfile])
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }

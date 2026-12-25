@@ -1,8 +1,10 @@
+import type { ReactNode } from 'react'
 import { Camera } from 'lucide-react'
 import type { AttachmentCategory } from '../../types'
 import { SelectInput } from '../../components/forms/FormControls'
 import { Badge } from '../../components/panels/StatusBadge'
-import type { FieldTarget } from './FieldModeTypes'
+import { fieldTargetName, type FieldTarget } from './FieldModeTypes'
+import { allowSameFileAgain } from '../../lib/browserFiles'
 
 export function QuickFieldCapturePanel({
   captureText,
@@ -15,6 +17,8 @@ export function QuickFieldCapturePanel({
   onCaptureCategoryChange,
   onCaptureDescriptionChange,
   onSaveCapture,
+  saving,
+  children,
 }: {
   captureText: string
   captureFile?: File
@@ -26,6 +30,9 @@ export function QuickFieldCapturePanel({
   onCaptureCategoryChange: (category: AttachmentCategory) => void
   onCaptureDescriptionChange: (description: string) => void
   onSaveCapture: () => void
+  saving: boolean
+  /** Suggested links and the reason a save was refused, right above the button. */
+  children: ReactNode
 }) {
   return (
     <section className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
@@ -35,7 +42,7 @@ export function QuickFieldCapturePanel({
       </div>
       <textarea
         aria-label="Field capture note"
-        className="input mt-3 min-h-28"
+        className="input mt-3 min-h-28 text-base"
         value={captureText}
         onChange={(event) => onCaptureTextChange(event.target.value)}
         placeholder="Short note from the floor: label photo taken, printer offline, switch port unclear..."
@@ -46,7 +53,7 @@ export function QuickFieldCapturePanel({
           <input
             data-testid="field-mode-camera-input"
             className="block w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"
-            type="file"
+            type="file" onClick={allowSameFileAgain}
             accept="image/*,.pdf,.txt,.md,.csv"
             capture="environment"
             onChange={(event) => onCaptureFileChange(event.target.files?.[0])}
@@ -67,14 +74,15 @@ export function QuickFieldCapturePanel({
         />
         <label className="block md:col-span-2">
           <span className="mb-1 block text-xs font-semibold uppercase text-slate-500">Evidence description</span>
-          <input className="input" value={captureDescription} onChange={(event) => onCaptureDescriptionChange(event.target.value)} placeholder="What should support know about this evidence?" />
+          <input className="input min-h-11 text-base" value={captureDescription} onChange={(event) => onCaptureDescriptionChange(event.target.value)} placeholder="What should support know about this evidence?" />
         </label>
       </div>
+      {children}
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        <button data-testid="field-mode-save-capture" className="inline-flex items-center gap-2 rounded-lg bg-indigo-700 px-3 py-2 text-sm font-medium text-white hover:bg-indigo-600" onClick={onSaveCapture}>
+        <button data-testid="field-mode-save-capture" className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-indigo-700 px-3 py-2 text-sm font-medium text-white hover:bg-indigo-600" disabled={saving} onClick={onSaveCapture}>
           <Camera size={15} /> Save field capture
         </button>
-        {activeTarget ? <Badge tone="blue">Linked to {activeTarget.type}: {'name' in activeTarget.item ? activeTarget.item.name : activeTarget.item.title}</Badge> : <Badge>No object linked</Badge>}
+        {activeTarget ? <Badge tone="blue">Linked to {activeTarget.type}: {fieldTargetName(activeTarget)}</Badge> : <Badge>No object linked</Badge>}
       </div>
     </section>
   )

@@ -1,23 +1,5 @@
 import type { ReactNode } from 'react'
 
-export function AppDialogFrame({
-  labelledBy,
-  testId,
-  children,
-}: {
-  labelledBy: string
-  testId: string
-  children: ReactNode
-}) {
-  return (
-    <div className="ib-modal-backdrop fixed inset-0 z-50 grid place-items-center p-4" role="dialog" aria-modal="true" aria-labelledby={labelledBy} data-testid={testId}>
-      <div className="ib-modal-panel max-h-[calc(100vh-2rem)] w-full max-w-md overflow-y-auto p-5">
-        {children}
-      </div>
-    </div>
-  )
-}
-
 export function AppDialogHeader({
   icon,
   iconClassName,

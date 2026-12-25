@@ -12,7 +12,9 @@ describe('self-host release hardening', () => {
     expect(nginx).toContain('Referrer-Policy "no-referrer"')
     expect(nginx).toContain('Permissions-Policy "camera=(self), microphone=(), geolocation=(), payment=()"')
     expect(nginx).toContain('X-Frame-Options "DENY"')
-    expect(nginx).toContain('Strict-Transport-Security "max-age=31536000; includeSubDomains"')
+    expect(nginx).toContain('Strict-Transport-Security "max-age=31536000" always;')
+    // Whether other hosts under the domain need HTTPS is not up to this application.
+    expect(nginx).not.toContain('includeSubDomains')
     expect(nginx).toContain("Content-Security-Policy \"default-src 'self';")
     expect(nginx).toContain("object-src 'none'")
     expect(nginx).toContain("frame-ancestors 'none'")
@@ -78,12 +80,17 @@ describe('self-host release hardening', () => {
 
   it('purges cached Homelab records before repository data reaches the UI', () => {
     const appState = read('src/app/useInfraBinderAppState.ts')
-    const purgeIndex = appState.indexOf('safeLoaded = purgeWorkspaceData(loaded, HOMELAB_WORKSPACE_ID)')
-    const firstHydrationCommitIndex = appState.indexOf('setState(normalized)', purgeIndex)
+    const purgeIndex = appState.indexOf('if (!canAccessHomelab) await clearRestrictedWorkspace(currentBrowserStorageScope())')
+    const loadIndex = appState.indexOf('await store.session.load()')
 
     expect(purgeIndex).toBeGreaterThan(-1)
-    expect(firstHydrationCommitIndex).toBeGreaterThan(purgeIndex)
-    expect(appState).toContain('setState(safeLoaded)')
+    expect(loadIndex).toBeGreaterThan(purgeIndex)
+    // The session fills the state, and only after that load; nothing else may write records into it.
+    // Following another tab starts when the first load is done.
+    expect(appState.indexOf('store.session.load()')).toBeGreaterThan(purgeIndex)
+    expect(appState).toMatch(/if \(!dataReady\) return\s+const refresh = \(\) => \{ void store\.session\.load\(\)/)
+    expect(appState.split('store.session.load()')).toHaveLength(3)
+    expect(appState).not.toMatch(/\bsetState\(/)
   })
 
   it('keeps Homelab records out of the generic client demo seed at source', () => {

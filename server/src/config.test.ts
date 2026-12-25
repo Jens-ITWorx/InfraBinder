@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { canAccessHomelab, canonicalAccountEmail, entraSignInAllowed, validateProductionConfig } from './config.ts'
+import { afterEach, describe, expect, it } from 'vitest'
+import { canAccessHomelab, canonicalAccountEmail, entraSignInAllowed, envInteger, validateProductionConfig } from './config.ts'
 
 describe('owner Entra identity aliases', () => {
   it('maps both owner addresses to the same primary profile', () => {
@@ -58,5 +58,22 @@ describe('production configuration', () => {
 
   it('rejects unchanged template values', () => {
     expect(validateProductionConfig({ ...secure, sessionSecret: 'generate-a-unique-random-value-of-at-least-32-characters', localAdminPasswordHash: '$2b$12$replace-with-a-real-bcrypt-hash' })).toHaveLength(2)
+  })
+})
+
+describe('numeric settings', () => {
+  afterEach(() => { delete process.env.TEST_LIMIT })
+  const read = (value: string) => {
+    process.env.TEST_LIMIT = value
+    return envInteger('TEST_LIMIT', 25, 0, 50)
+  }
+
+  it('uses the default for a blank value, as Compose passes for an unset variable', () => {
+    expect(read('')).toBe(25)
+    expect(read(' 40 ')).toBe(40)
+  })
+
+  it('refuses a mistyped value instead of silently switching a limit off', () => {
+    for (const value of ['abc', '-1', '1.5', '51', '1e400']) expect(() => read(value)).toThrow(/TEST_LIMIT must be a whole number/)
   })
 })

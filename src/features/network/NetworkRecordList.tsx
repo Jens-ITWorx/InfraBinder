@@ -30,13 +30,13 @@ export function NetworkRecordList({
     <div className={className}>
       {isIpRegistry
         ? ipAddressRecords.map((item) => (
-            <button key={item.id} className={`block w-full text-left transition ${selectedIp?.id === item.id ? 'bg-indigo-50' : 'hover:bg-slate-50'}`} aria-pressed={selectedIp?.id === item.id} onClick={() => onSelectIpRecord(item.id)}>
-              <ObjectRow title={item.ipAddress} meta={`${item.status} - ${ipRecordContext(data, item)}`} badge={item.status} selected={item.id === selectedIp?.id} />
+            <button key={item.id} className="block w-full text-left" aria-pressed={selectedIp?.id === item.id} onClick={() => onSelectIpRecord(item.id)}>
+              <ObjectRow type="Network" title={item.ipAddress} meta={`${item.status} - ${ipRecordContext(data, item)}`} badge={item.status} selected={item.id === selectedIp?.id} />
             </button>
           ))
         : networkObjects.map((item) => (
-            <button key={item.id} className={`block w-full text-left transition ${selected?.id === item.id ? 'bg-indigo-50' : 'hover:bg-slate-50'}`} aria-pressed={selected?.id === item.id} onClick={() => onSelectNetworkObject(item.id)}>
-              <ObjectRow title={item.name} meta={`${networkTypeLabel(item.networkType)} - ${item.cidr || item.ipAddress || item.portLabel || `VLAN ${item.vlanId ?? 'n/a'}`}`} badge={item.status} selected={item.id === selected?.id} />
+            <button key={item.id} className="block w-full text-left" aria-pressed={selected?.id === item.id} onClick={() => onSelectNetworkObject(item.id)}>
+              <ObjectRow type="Network" title={item.name} meta={`${networkTypeLabel(item.networkType)} - ${item.cidr || item.ipAddress || item.portLabel || `VLAN ${item.vlanId ?? 'n/a'}`}`} badge={item.status} selected={item.id === selected?.id} />
             </button>
           ))}
       {isIpRegistry && !ipAddressRecords.length && <div className="p-4"><EmptyState text="No IP address records yet. Add used, reserved or conflicting addresses so support can verify assignments quickly." /></div>}

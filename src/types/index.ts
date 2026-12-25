@@ -52,7 +52,7 @@ export interface AuditEvent {
   workspaceId: string;
   entityType: string;
   entityId: string;
-  action: 'create' | 'update' | 'archive' | 'restore' | 'review' | 'import' | 'reset' | 'export' | 'procedure_run' | 'capture_create' | 'capture_update' | 'capture_processed' | 'capture_dismissed';
+  action: 'create' | 'update' | 'delete' | 'archive' | 'restore' | 'review' | 'import' | 'reset' | 'export' | 'procedure_run' | 'capture_create' | 'capture_update' | 'capture_processed' | 'capture_dismissed';
   timestamp: string;
   actor: string;
   summary: string;
@@ -81,6 +81,9 @@ export interface Site extends ReviewMetadata, TaggedEntity {
   notes: string;
   assetIds?: string[];
   serviceIds?: string[];
+  /** Parts of assetIds and serviceIds that follow from where assets are placed. */
+  derivedAssetIds?: string[];
+  derivedServiceIds?: string[];
   qualityScore?: number;
   missingFields?: string[];
   createdAt?: string;
@@ -99,6 +102,9 @@ export interface Location extends ReviewMetadata, TaggedEntity {
   notes: string;
   assetIds?: string[];
   serviceIds?: string[];
+  /** Parts of assetIds and serviceIds that follow from where assets are placed. */
+  derivedAssetIds?: string[];
+  derivedServiceIds?: string[];
   knownIssueIds?: string[];
   procedureIds?: string[];
   qualityScore?: number;
@@ -140,6 +146,8 @@ export interface Asset extends ReviewMetadata, TaggedEntity {
   serialNumber: string;
   assetTag: string;
   status: 'in_use' | 'stock' | 'maintenance' | 'decommissioned';
+  /** Set when the asset sits in a rack; left empty when nobody recorded it. */
+  rackMounted?: boolean;
   assignedUserId?: string;
   ipAddress: string;
   macAddress: string;
@@ -242,6 +250,8 @@ export interface ProcedureRun {
   completedAt?: string;
   runNotes?: string;
   verificationNotes?: string;
+  /** Steps without a result when somebody confirmed that the run was complete anyway. */
+  confirmedOpenStepIds?: string[];
   steps: ProcedureRunStep[];
   archivedAt?: string;
 }
@@ -401,6 +411,8 @@ export interface NetworkObject extends ReviewMetadata, TaggedEntity {
   macAddress?: string;
   portLabel?: string;
   parentNetworkObjectId?: string;
+  /** Explicit far end of a cable, e.g. the switch port a patch port runs to. */
+  connectedNetworkObjectId?: string;
   linkedAssetIds: string[];
   linkedServiceIds: string[];
   linkedLocationIds: string[];
@@ -471,6 +483,17 @@ export interface Document extends TaggedEntity {
   staleReason?: string;
   sourceVersion: string;
   relatedObjectIds: string[];
+  /** The choices this document was generated with, so regenerating repeats them. */
+  generationOptions?: {
+    detailLevel: 'compact' | 'standard' | 'extended';
+    includeRelations: boolean;
+    includeKnownIssues: boolean;
+    includeProcedures: boolean;
+    includeMissingInfo: boolean;
+    includeSupportNotes: boolean;
+    includeNetworkSummary: boolean;
+    templateId?: string;
+  };
   packId?: string;
   createdAt: string;
   updatedAt?: string;
@@ -644,7 +667,7 @@ export interface TemplateContent {
     body: string;
     supportedScopes: string[];
   };
-  reviewPolicy?: WorkspaceStarterContent['reviewDefaults'];
+  reviewPolicy?: WorkspaceStarterContent['reviewDefaults'] & { asset?: number };
   starter?: WorkspaceStarterContent;
 }
 

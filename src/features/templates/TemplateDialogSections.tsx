@@ -1,4 +1,5 @@
 import type { Template, TemplateType } from '../../types'
+import { templateBodyHints } from '../../lib/customTemplateContent'
 import { previewTemplateApplication, templateTabs } from '../../lib/templates'
 import { Field } from './TemplateLibraryPrimitives'
 import type { TemplateDraft } from './templateDialogTypes'
@@ -10,6 +11,7 @@ export function TemplateDraftFields({
   draft: TemplateDraft
   onDraftChange: (draft: TemplateDraft) => void
 }) {
+  const hint = templateBodyHints[draft.templateType]
   return (
     <>
       <div className="grid gap-4 md:grid-cols-2">
@@ -31,8 +33,8 @@ export function TemplateDraftFields({
       <Field label="Description">
         <input value={draft.description} onChange={(event) => onDraftChange({ ...draft, description: event.target.value })} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
       </Field>
-      <Field label="Reusable body / steps">
-        <textarea data-testid="template-body-input" value={draft.body} onChange={(event) => onDraftChange({ ...draft, body: event.target.value })} rows={7} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+      <Field label={hint.label}>
+        <textarea data-testid="template-body-input" placeholder={hint.placeholder} value={draft.body} onChange={(event) => onDraftChange({ ...draft, body: event.target.value })} rows={7} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
       </Field>
     </>
   )
@@ -42,19 +44,21 @@ export function TemplateDialogActions({
   cancelLabel = 'Cancel',
   confirmLabel,
   confirmTestId,
+  confirmDisabled = false,
   onCancel,
   onConfirm,
 }: {
   cancelLabel?: string
   confirmLabel: string
   confirmTestId?: string
+  confirmDisabled?: boolean
   onCancel: () => void
   onConfirm: () => void
 }) {
   return (
     <div className="mt-5 flex flex-wrap justify-end gap-2">
       <button className="rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium" onClick={onCancel}>{cancelLabel}</button>
-      <button data-testid={confirmTestId} className="rounded-lg bg-indigo-700 px-3 py-2 text-sm font-medium text-white" onClick={onConfirm}>{confirmLabel}</button>
+      <button data-testid={confirmTestId} disabled={confirmDisabled} className="rounded-lg bg-indigo-700 px-3 py-2 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-50" onClick={onConfirm}>{confirmLabel}</button>
     </div>
   )
 }

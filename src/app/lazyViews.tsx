@@ -17,3 +17,4 @@ export const TemplateLibraryView = lazy(() => import('../features/templates/Temp
 export const SettingsView = lazy(() => import('../features/settings/SettingsViews').then((module) => ({ default: module.SettingsView })))
 export const ImportExportView = lazy(() => import('../features/settings/ImportExportView').then((module) => ({ default: module.ImportExportView })))
 export const ProfileView = lazy(() => import('../features/profile/ProfileView').then((module) => ({ default: module.ProfileView })))
+export const WorkspaceDashboard = lazy(() => import('../features/dashboard/WorkspaceDashboard').then((module) => ({ default: module.WorkspaceDashboard })))

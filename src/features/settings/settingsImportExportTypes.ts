@@ -8,4 +8,5 @@ export type PendingJsonImport = {
   mode: ImportPlan['mode']
   workspaceId?: string
   report?: ImportReport
+  error?: string
 }

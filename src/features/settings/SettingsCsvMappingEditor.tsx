@@ -2,6 +2,8 @@ import type { CsvFieldMapping } from '../../lib/csvImport'
 import { Badge } from '../../components/panels/StatusBadge'
 import type { CsvFieldDefinition } from './settingsCsvImportTypes'
 
+const automatic = '(automatic)'
+
 export function CsvMappingEditor({
   csvSourceHeaders,
   csvFieldDefinitions,
@@ -15,14 +17,15 @@ export function CsvMappingEditor({
   csvMapping: CsvFieldMapping
   onSuggestCsvMapping: () => void
   onCsvMappingClear: () => void
-  onUpdateCsvMapping: (targetField: string, sourceHeader: string) => void
+  /** A column, '' to leave the field out, or nothing to find the column by its name. */
+  onUpdateCsvMapping: (targetField: string, sourceHeader: string | undefined) => void
 }) {
   return (
     <div data-testid="csv-mapping-editor" className="mt-3 rounded-lg border border-slate-200 bg-white p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <div className="text-sm font-semibold text-slate-900">Field mapping</div>
-          <div className="text-xs leading-5 text-slate-600">{csvSourceHeaders.length} source headers detected. Map only fields you need; unmapped source columns are still checked for secret-like text.</div>
+          <div className="text-xs leading-5 text-slate-600">{csvSourceHeaders.length} source headers detected. Fields are found by their usual column names; pick a column to use that one instead. Every column is checked for secret-like text.</div>
         </div>
         <div className="flex flex-wrap gap-2">
           <button type="button" data-testid="csv-mapping-suggest" className="rounded-lg border border-indigo-200 px-3 py-1.5 text-xs font-semibold text-indigo-800 hover:bg-indigo-50" onClick={onSuggestCsvMapping}>Suggest mapping</button>
@@ -39,10 +42,11 @@ export function CsvMappingEditor({
             <select
               data-testid={`csv-map-${field.key}`}
               className="input"
-              value={csvMapping[field.key] ?? ''}
-              onChange={(event) => onUpdateCsvMapping(field.key, event.target.value)}
+              value={csvMapping[field.key] ?? automatic}
+              onChange={(event) => onUpdateCsvMapping(field.key, event.target.value === automatic ? undefined : event.target.value)}
             >
-              <option value="">Do not map</option>
+              <option value={automatic}>Find automatically</option>
+              <option value="">Do not import</option>
               {csvSourceHeaders.map((header) => <option key={header} value={header}>{header}</option>)}
             </select>
           </label>

@@ -74,6 +74,15 @@ export function applyWorkspaceData(
   return purged as unknown as LocalFirstData
 }
 
+/** The records of one workspace on their own, without any other workspace. */
+export function extractWorkspaceData(data: LocalFirstData, workspaceId: string): Partial<LocalFirstData> {
+  const source = data as unknown as Record<EntityCollection, ScopedRecord[] | undefined>
+  return Object.fromEntries(WORKSPACE_SCOPED_COLLECTIONS.map((collection) => [
+    collection,
+    (source[collection] ?? []).filter((item) => belongsToWorkspace(collection, item, workspaceId)),
+  ])) as unknown as Partial<LocalFirstData>
+}
+
 export function hasWorkspaceData(data: LocalFirstData, workspaceId: string): boolean {
   return data.workspaces.some((workspace) => workspace.id === workspaceId)
 }

@@ -2,6 +2,8 @@ import type { CaptureNote, CaptureStatus, Workspace } from '../../types'
 import type { AttachmentHandlers } from '../../types/viewContracts'
 import type { LocalFirstData } from '../../types/dataContracts'
 import type { QuickCaptureInput } from '../../types/captureContracts'
+import type { CaptureSaveResult } from '../../lib/captureTypes'
+import type { ObjectFocus } from '../../lib/objectFocus'
 import { PageHeader } from '../../components/panels/PageHeader'
 import {
   CaptureBulkActionsPanel,
@@ -17,7 +19,8 @@ type CaptureInboxViewProps = {
   workspace: Workspace
   data: LocalFirstData
   notes: CaptureNote[]
-  onAddNote: (note: QuickCaptureInput) => void
+  objectFocus?: ObjectFocus
+  onAddNote: (note: QuickCaptureInput) => Promise<CaptureSaveResult>
   onLinkObject: (note: CaptureNote, objectId: string) => void
   onConvertKnownIssue: (note: CaptureNote) => void
   onConvertProcedure: (note: CaptureNote) => void
@@ -43,6 +46,7 @@ export function CaptureInboxView({
   workspace,
   data,
   notes,
+  objectFocus,
   onAddNote,
   onLinkObject,
   onConvertKnownIssue,
@@ -64,7 +68,7 @@ export function CaptureInboxView({
   onBulkProcessAsNotes,
   attachmentHandlers,
 }: CaptureInboxViewProps) {
-  const inbox = useCaptureInboxState({ workspace, data, notes })
+  const inbox = useCaptureInboxState({ workspace, data, notes, objectFocus })
   return (
     <section>
       <PageHeader title="Capture Inbox" description={`Fast raw support/documentation capture for ${workspace.name}. Suggested from local workspace data; no AI or backend required.`} />
@@ -98,6 +102,7 @@ export function CaptureInboxView({
         data={data}
         workspaceId={workspace.id}
         selectedIds={inbox.selectedIds}
+        focusObjectId={objectFocus?.objectId}
         onToggleSelected={inbox.toggleSelected}
         onLinkObject={onLinkObject}
         onConvertKnownIssue={onConvertKnownIssue}

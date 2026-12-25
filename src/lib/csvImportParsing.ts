@@ -1,4 +1,5 @@
 import type { CsvFieldMapping } from './csvImportTypes'
+import { containsSecretValue } from './secretPatterns'
 
 export function getImportSourceHeaders(input: string) {
   const parsed = safeParseImportRows(input)
@@ -31,6 +32,8 @@ function parseJsonRows(json: string) {
   })
   return {
     headers: [...headerSet],
+    rowNumbers: rows.map((_, index) => index + 1),
+    overflow: rows.map(() => 0),
     rows,
   }
 }
@@ -38,7 +41,7 @@ function parseJsonRows(json: string) {
 function extractJsonRecords(valueToExtract: unknown): Array<Record<string, unknown>> {
   if (Array.isArray(valueToExtract)) return valueToExtract.filter(isPlainRecord)
   if (!isPlainRecord(valueToExtract)) return []
-  const knownArrays = ['items', 'data', 'results', 'records', 'containers', 'applications', 'monitors', 'proxy_hosts', 'proxyHosts', 'devices', 'sites']
+  const knownArrays = ['items', 'data', 'results', 'records', 'containers', 'applications', 'monitors', 'proxy_hosts', 'proxyHosts', 'devices', 'sites', 'locations']
   for (const key of knownArrays) {
     const candidate = valueToExtract[key]
     if (Array.isArray(candidate)) return candidate.filter(isPlainRecord)
@@ -46,14 +49,36 @@ function extractJsonRecords(valueToExtract: unknown): Array<Record<string, unkno
   return [valueToExtract]
 }
 
-function parseCsvRows(csv: string) {
-  const rows = csvRows(csv).filter((row) => row.some((cell) => cell.trim()))
-  const [header = [], ...body] = rows
-  const headers = header.map(normalizeHeader)
+/** Reads comma, semicolon or tab separated text. `rowNumbers` follow the row numbers a spreadsheet shows. */
+export function parseCsvRows(csv: string) {
+  const text = csv.replace(/^\uFEFF/, '')
+  const separatorLine = /^sep=([,;\t])\r?\n/i.exec(text)
+  const all = csvRows(separatorLine ? text.slice(separatorLine[0].length) : text, separatorLine?.[1] ?? detectDelimiter(text))
+  const filled = all.flatMap((cells, index) => cells.some((cell) => cell.trim()) ? [{ cells, number: index + (separatorLine ? 2 : 1) }] : [])
+  const [header, ...body] = filled
+  const headers = (header?.cells ?? []).map(normalizeHeader)
   return {
     headers,
-    rows: body.map((row) => Object.fromEntries(headers.map((headerName, index) => [headerName, row[index]?.trim() ?? '']))),
+    rowNumbers: body.map((row) => row.number),
+    overflow: body.map((row) => row.cells.slice(headers.length).filter((cell) => cell.trim()).length),
+    rows: body.map((row) => Object.fromEntries(headers.map((headerName, index) => [headerName, cleanCell(row.cells[index] ?? '')]))),
   }
+}
+
+/** The CSV export puts an apostrophe before text a spreadsheet would run as a formula; it is not part of the value. */
+function cleanCell(cell: string) {
+  return cell.replace(/^'(?=[\t\r\n ]*[=+@-])/, '').trim()
+}
+
+function detectDelimiter(text: string) {
+  const counts = { ',': 0, ';': 0, '\t': 0 }
+  let quoted = false
+  for (const char of text.trimStart()) {
+    if (char === '"') quoted = !quoted
+    else if (!quoted && (char === '\n' || char === '\r')) break
+    else if (!quoted && char in counts) counts[char as keyof typeof counts] += 1
+  }
+  return (Object.keys(counts) as (keyof typeof counts)[]).reduce((best, char) => counts[char] > counts[best] ? char : best)
 }
 
 function isPlainRecord(valueToCheck: unknown): valueToCheck is Record<string, unknown> {
@@ -67,24 +92,27 @@ function jsonCell(valueToConvert: unknown): string {
   return String(valueToConvert)
 }
 
-function csvRows(csv: string) {
+function csvRows(csv: string, delimiter: string) {
   const rows: string[][] = []
   let row: string[] = []
   let cell = ''
   let quoted = false
   for (let index = 0; index < csv.length; index += 1) {
     const char = csv[index]
-    const next = csv[index + 1]
-    if (char === '"' && quoted && next === '"') {
-      cell += '"'
-      index += 1
-    } else if (char === '"') {
-      quoted = !quoted
-    } else if (char === ',' && !quoted) {
+    if (quoted) {
+      if (char !== '"') cell += char
+      else if (csv[index + 1] === '"') {
+        cell += '"'
+        index += 1
+      } else quoted = false
+    } else if (char === '"' && !cell.trim()) {
+      quoted = true
+      cell = ''
+    } else if (char === delimiter) {
       row.push(cell)
       cell = ''
-    } else if ((char === '\n' || char === '\r') && !quoted) {
-      if (char === '\r' && next === '\n') index += 1
+    } else if (char === '\n' || char === '\r') {
+      if (char === '\r' && csv[index + 1] === '\n') index += 1
       row.push(cell)
       rows.push(row)
       row = []
@@ -93,24 +121,35 @@ function csvRows(csv: string) {
       cell += char
     }
   }
+  if (quoted) throw new Error(`a quote in row ${rows.length + 1} is never closed.`)
   row.push(cell)
   rows.push(row)
   return rows
+}
+
+export function overflowWarnings(count: number) {
+  return count ? [`${count} ${count === 1 ? 'value has' : 'values have'} no column in the header row and will not be imported.`] : []
+}
+
+/** The header counts as well: a "password" column holds passwords even when each cell looks harmless. */
+export function rowContainsSecret(row: Record<string, string>) {
+  return Object.entries(row).some(([header, value]) => containsSecretValue(value) || containsSecretValue(`${header}: ${value}`))
 }
 
 export function normalizeHeader(value: string) {
   return value.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '')
 }
 
-export function applyFieldMapping(row: Record<string, string>, mapping?: CsvFieldMapping) {
-  if (!mapping || !Object.keys(mapping).length) return row
-  const next = { ...row }
-  Object.entries(mapping).forEach(([targetField, sourceHeader]) => {
-    const sourceKey = normalizeHeader(sourceHeader)
-    const targetKey = normalizeHeader(targetField)
-    if (!targetKey || !sourceKey) return
-    const valueToMap = row[sourceKey]
-    if (valueToMap !== undefined && valueToMap.trim()) next[targetKey] = valueToMap
-  })
-  return next
+/**
+ * Reads the cells of one row. A field the user mapped comes from that column alone, and one that
+ * was set to "do not import" stays empty; every other field is found by its usual column names.
+ */
+export function fieldReader(row: Record<string, string>, mapping: CsvFieldMapping = {}) {
+  const find = (names: string[]) => names.map((name) => row[normalizeHeader(name)] ?? '').find((cell) => cell.trim())?.trim() ?? ''
+  const isSkipped = (field: string) => mapping[field] === ''
+  const isMapped = (field: string) => isSkipped(field) || (mapping[field] !== undefined && row[normalizeHeader(mapping[field])] !== undefined)
+  const read = (field: string, names: string[]) => isMapped(field) ? find([mapping[field]]) : find(names)
+  return { find, isMapped, isSkipped, read }
 }
+
+export type FieldReader = ReturnType<typeof fieldReader>

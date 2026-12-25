@@ -10,14 +10,17 @@ import {
   Sparkles,
   FolderClock,
   Inbox,
-  Laptop,
+  Layers,
   LayoutDashboard,
+  LibraryBig,
+  ListChecks,
   MapPin,
   Network,
   Server,
   Search,
   ShieldAlert,
   SlidersHorizontal,
+  Smartphone,
   Users,
   type LucideIcon,
 } from 'lucide-react'
@@ -32,6 +35,8 @@ export type NavigationItem = {
 
 export type NavigationGroup = {
   label: string
+  /** Starts closed; it opens by itself when one of its pages is active. */
+  collapsed?: true
   items: NavigationItem[]
 }
 
@@ -39,19 +44,19 @@ export const navGroups: NavigationGroup[] = [
   {
     label: 'Main',
     items: [
-      { id: 'workspaces', label: 'Workspaces', icon: BriefcaseBusiness, global: true },
+      { id: 'workspaces', label: 'Workspaces', icon: LibraryBig, global: true },
       { id: 'dashboard', label: 'Overview', icon: LayoutDashboard },
       { id: 'search', label: 'Workspace search', icon: Search },
-      { id: 'field-mode', label: 'Field Mode', icon: Laptop },
+      { id: 'field-mode', label: 'Field Mode', icon: Smartphone },
     ],
   },
   {
     label: 'Infrastructure',
     items: [
-      { id: 'assets', label: 'Assets', icon: Laptop },
+      { id: 'assets', label: 'Assets', icon: Server },
       { id: 'sites', label: 'Sites & Locations', icon: MapPin },
       { id: 'network', label: 'Network', icon: Network },
-      { id: 'services', label: 'Services', icon: Server },
+      { id: 'services', label: 'Services', icon: Layers },
     ],
   },
   {
@@ -69,11 +74,12 @@ export const navGroups: NavigationGroup[] = [
       { id: 'documentation-center', label: 'All Documents', icon: FolderClock },
       { id: 'doc-generator', label: 'Create Document', icon: FileText },
       { id: 'capture-inbox', label: 'Capture Inbox', icon: Inbox, global: true },
-      { id: 'missing-info', label: 'Review Queue', icon: AlertTriangle },
+      { id: 'missing-info', label: 'Review Queue', icon: ListChecks },
     ],
   },
   {
     label: 'Tools & Settings',
+    collapsed: true,
     items: [
       { id: 'assistant', label: 'Assistant', icon: Sparkles },
       { id: 'pack-builder', label: 'Documentation Packs', icon: FileArchive },
@@ -86,8 +92,8 @@ export const navGroups: NavigationGroup[] = [
 ]
 
 export const mobileNavItems: NavigationItem[] = [
-  { id: 'workspaces', label: 'Home', icon: BriefcaseBusiness, global: true },
-  { id: 'field-mode', label: 'Field', icon: Laptop },
+  { id: 'workspaces', label: 'Home', icon: LibraryBig, global: true },
+  { id: 'field-mode', label: 'Field', icon: Smartphone },
   { id: 'doc-generator', label: 'Docs', icon: FileText },
   { id: 'missing-info', label: 'More', icon: AlertTriangle },
 ]

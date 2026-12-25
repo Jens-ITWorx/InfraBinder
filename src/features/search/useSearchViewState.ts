@@ -1,11 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { LocalFirstData } from '../../types/dataContracts'
 import type { SavedView, Workspace } from '../../types'
 import { buildWorkspaceSearchHint } from '../../lib/workspaceSelectors'
 import type { InfraData } from '../../types/dataContracts'
 import type { SearchResult } from '../../lib/workspaceTypes'
-import { advancedSearchWorkspace, type AdvancedSearchArchivedFilter } from '../../lib/product'
-import type { SearchObjectTypeFilter } from './searchControlTypes'
+import { advancedSearchWorkspace, hasSearchFilters, type AdvancedSearchArchivedFilter } from '../../lib/product'
+import { savedViewExtras, type SavedViewExtras, type SearchObjectTypeFilter } from './searchControlTypes'
 
 export function useSearchViewState({
   workspace,
@@ -22,7 +22,7 @@ export function useSearchViewState({
   onSavedViewApplied?: () => void
   onSaveView: (name: string, filters: SavedView['filters']) => void
 }) {
-  const [query, setQuery] = useState('LP-MAG-02')
+  const [query, setQuery] = useState('')
   const [typeFilter, setTypeFilter] = useState<SearchObjectTypeFilter>('All')
   const [archivedFilter, setArchivedFilter] = useState<AdvancedSearchArchivedFilter>('active')
   const [needsReviewOnly, setNeedsReviewOnly] = useState(false)
@@ -30,27 +30,26 @@ export function useSearchViewState({
   const [tagFilter, setTagFilter] = useState('')
   const [attachmentPresent, setAttachmentPresent] = useState(false)
   const [openCapturesOnly, setOpenCapturesOnly] = useState(false)
+  const [extras, setExtras] = useState<SavedViewExtras>({})
   const [savedViewName, setSavedViewName] = useState('')
   const [recentSearches, setRecentSearches] = useState<string[]>([])
   const [filtersOpen, setFiltersOpen] = useState(false)
 
-  const searchFilters: SavedView['filters'] = {
+  const searchFilters = useMemo<SavedView['filters']>(() => ({
+    ...extras,
     query,
-    objectTypes: typeFilter === 'All' ? undefined : [typeFilter],
+    objectTypes: typeFilter === 'All' ? extras.objectTypes : [typeFilter],
     archived: archivedFilter,
     needsReviewOnly,
     missingInfoOnly,
-    tagIds: tagFilter ? [tagFilter] : undefined,
+    tagIds: tagFilter ? [tagFilter] : extras.tagIds,
     attachmentPresent: attachmentPresent || undefined,
     openCapturesOnly: openCapturesOnly || undefined,
-  }
-  const results = advancedSearchWorkspace(data as LocalFirstData, workspace.id, query, {
-    ...searchFilters,
-    objectTypes: searchFilters.objectTypes as SearchResult['type'][] | undefined,
-    archived: searchFilters.archived as AdvancedSearchArchivedFilter | undefined,
-  })
-  const searchHint = buildWorkspaceSearchHint(data, workspace.id)
-  const activeSavedViews = savedViews.filter((view) => !view.archivedAt)
+  }), [extras, query, typeFilter, archivedFilter, needsReviewOnly, missingInfoOnly, tagFilter, attachmentPresent, openCapturesOnly])
+  const criteria = useMemo(() => ({ ...searchFilters, objectTypes: searchFilters.objectTypes as SearchResult['type'][] | undefined, archived: archivedFilter }), [searchFilters, archivedFilter])
+  const results = useMemo(() => advancedSearchWorkspace(data as LocalFirstData, workspace.id, query, criteria), [data, workspace.id, query, criteria])
+  const searchHint = useMemo(() => buildWorkspaceSearchHint(data, workspace.id), [data, workspace.id])
+  const activeSavedViews = useMemo(() => savedViews.filter((view) => !view.archivedAt), [savedViews])
   const activeFilterCount = [
     typeFilter !== 'All',
     archivedFilter !== 'active',
@@ -59,6 +58,7 @@ export function useSearchViewState({
     Boolean(tagFilter),
     attachmentPresent,
     openCapturesOnly,
+    Object.keys(extras).length,
   ].filter(Boolean).length
 
   const rememberSearch = (value = query) => {
@@ -68,14 +68,17 @@ export function useSearchViewState({
   }
   const applySavedView = (view: SavedView) => {
     setQuery(view.filters.query ?? '')
-    setTypeFilter((view.filters.objectTypes?.[0] as SearchResult['type'] | undefined) ?? 'All')
+    const [type, ...otherTypes] = view.filters.objectTypes ?? []
+    const [tag, ...otherTags] = view.filters.tagIds ?? []
+    setExtras(savedViewExtras(view.filters))
+    setTypeFilter(type && !otherTypes.length ? type as SearchResult['type'] : 'All')
     setArchivedFilter((view.filters.archived as AdvancedSearchArchivedFilter | undefined) ?? 'active')
     setNeedsReviewOnly(Boolean(view.filters.needsReviewOnly))
     setMissingInfoOnly(Boolean(view.filters.missingInfoOnly))
-    setTagFilter(view.filters.tagIds?.[0] ?? '')
+    setTagFilter(tag && !otherTags.length ? tag : '')
     setAttachmentPresent(Boolean(view.filters.attachmentPresent))
     setOpenCapturesOnly(Boolean(view.filters.openCapturesOnly))
-    rememberSearch(view.filters.query ?? view.name)
+    rememberSearch(view.filters.query ?? '')
   }
 
   useEffect(() => {
@@ -114,6 +117,9 @@ export function useSearchViewState({
     filtersOpen,
     setFiltersOpen,
     results,
+    hasCriteria: Boolean(query.trim() || hasSearchFilters(criteria)),
+    extras,
+    clearExtras: () => setExtras({}),
     searchHint,
     activeSavedViews,
     activeFilterCount,

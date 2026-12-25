@@ -45,7 +45,7 @@ export function WorkspaceExportPreviewPanel({
         {showRawExport ? 'Hide raw JSON preview' : 'Show raw JSON preview'}
       </button>
       {showRawExport && (
-        <pre className="mt-4 max-h-[520px] overflow-auto whitespace-pre-wrap break-words rounded-lg border border-slate-200 bg-slate-950 p-4 text-xs leading-5 text-slate-100">{exportData}</pre>
+        <pre className="mt-4 max-h-[520px] overflow-auto whitespace-pre-wrap break-words rounded-lg border border-slate-200 bg-black p-4 text-xs leading-5 text-slate-800">{exportData}</pre>
       )}
     </div>
   )

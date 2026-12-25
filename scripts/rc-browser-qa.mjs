@@ -1,5 +1,5 @@
-import { clickButton, expectVisibleText, hasHorizontalOverflow, isReachable, resolveBrowserExecutable } from './browserQaHelpers.mjs'
-import { createBrowserQaSession, openSeededInfraBinder, assertNoConsoleErrors, openPrimaryWorkspace } from './browserQaScenarios.mjs'
+import { awaitDownload, clickButton, expectVisibleText, hasHorizontalOverflow, isReachable, resolveBrowserExecutable } from './browserQaHelpers.mjs'
+import { assertNoConsoleErrors, createBrowserQaSession, openPrimaryWorkspace, openSeededInfraBinder, switchWorkspace } from './browserQaScenarios.mjs'
 import { readFileSync } from 'node:fs'
 
 const baseUrl = process.env.QA_BASE_URL ?? 'http://127.0.0.1:5174/'
@@ -15,9 +15,7 @@ try {
   await clickButton(page, 'Settings')
 
   await clickButton(page, 'Backup & safety')
-  const downloadPromise = page.waitForEvent('download', { timeout: 10_000 })
-  await clickButton(page, 'Export all data JSON')
-  const download = await downloadPromise
+  const download = await awaitDownload(page, () => clickButton(page, 'Export all data JSON'))
   const exportPath = await download.path()
   if (!exportPath) throw new Error('Exported JSON download path unavailable.')
   const exportedJson = readFileSync(exportPath, 'utf8')
@@ -53,7 +51,7 @@ try {
   const selectedTag = await page.getByLabel('Tag').inputValue()
   if (!selectedTag.includes('critical')) throw new Error('Critical tag filter was not selected.')
 
-  await page.locator('header select').selectOption('ws-nova')
+  await switchWorkspace(page, 'ws-nova')
   await clickButton(page, 'Search')
   for (const term of ['LP-MAG-02', 'Warehouse Operations VLAN', 'Zebra Technologies', 'Customer Overview Handover']) {
     await page.getByPlaceholder('Search active workspace...').fill(term)

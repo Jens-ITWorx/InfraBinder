@@ -69,6 +69,7 @@ describe('CSV integration packs', () => {
       'assets_template.csv',
       'users_template.csv',
       'sites_template.csv',
+      'locations_template.csv',
       'services_template.csv',
       'vendors_template.csv',
       'network_objects_template.csv',

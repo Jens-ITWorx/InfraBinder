@@ -39,7 +39,7 @@ describe('network documentation helpers', () => {
         vlanId: 5000,
         macAddress: 'not-a-mac',
         description: 'warehouse subnet',
-        notes: 'contains api token phrase',
+        notes: 'api token: a8f3k29dk2',
         linkedAssetIds: ['ast-acme-lpmag02', 'ast-nova-lap204'],
         linkedServiceIds: ['srv-acme-print', 'srv-nova-vpn'],
         linkedLocationIds: ['loc-acme-wh-zoneb', 'loc-nova-server'],
@@ -121,7 +121,7 @@ describe('network documentation helpers', () => {
       siteId: 'site-nova-main',
       locationId: 'loc-nova-server',
       heightU: 0,
-      notes: 'contains token phrase',
+      notes: 'token: a8f3k29dk2',
     }, data, 'ws-acme')
 
     expect(rack.errors.name).toContain('required')
@@ -424,7 +424,7 @@ describe('network documentation helpers', () => {
   it('builds a workspace-scoped patch panel mapping from patch ports to switch ports and physical endpoints', () => {
     const scoped = createSeedData({
       networkObjects: [
-        ...data.networkObjects,
+        ...data.networkObjects.filter((item) => !item.id.startsWith('net-acme-pp-wh01')),
         {
           id: 'net-acme-pp-wh01',
           workspaceId: 'ws-acme',
@@ -449,6 +449,7 @@ describe('network documentation helpers', () => {
           status: 'active',
           portLabel: 'PP-24',
           parentNetworkObjectId: 'net-acme-pp-wh01',
+          connectedNetworkObjectId: 'net-acme-swmag01-p24',
           linkedAssetIds: ['ast-acme-ap02'],
           linkedServiceIds: [],
           linkedLocationIds: ['loc-acme-wh-zonec'],
@@ -521,6 +522,7 @@ describe('network documentation helpers', () => {
           status: 'active',
           portLabel: 'Gi1/0/1',
           parentNetworkObjectId: 'net-acme-swmag01',
+          connectedNetworkObjectId: 'net-acme-pp-wh01-p18',
           vlanId: 40,
           linkedAssetIds: ['ast-acme-lpmag02'],
           linkedServiceIds: [],
@@ -536,8 +538,8 @@ describe('network documentation helpers', () => {
 
     const csv = exportSwitchPortMatrixCsv(scoped, 'ws-acme')
 
-    expect(csv).toContain('Switch,Port,Status,VLAN,Patch panel,Location,Asset,Review,Missing info,Notes')
-    expect(csv).toContain('SW-MAG-01,Gi1/0/1,active,40,Warehouse Patch Panel PP-WH-01,None linked,LP-MAG-02,unknown,None,"Patch, check label"')
+    expect(csv).toContain('Switch,Port,Status,VLAN,Patch panel,Patch port,Location,Asset,Review,Missing info,Notes')
+    expect(csv).toContain('SW-MAG-01,Gi1/0/1,active,40,Warehouse Patch Panel PP-WH-01,PP-18,None linked,LP-MAG-02,unknown,None,"Patch, check label"')
     expect(csv).not.toContain('Nova')
   })
 
@@ -547,7 +549,7 @@ describe('network documentation helpers', () => {
       'Warehouse Voice,40,Duplicate VLAN warning',
       'Warehouse Cameras,60,Camera VLAN',
       ',70,Missing name',
-      'Secret VLAN,61,contains api key phrase',
+      'Secret VLAN,61,api key: a8f3k29dk2',
     ].join('\n')
 
     const preview = buildNetworkCsvImportPreview(data, 'ws-acme', 'vlans', csv)

@@ -16,7 +16,7 @@ describe('template library', () => {
     const result = validateTemplateDraft({
       templateType: 'procedure',
       name: '',
-      description: 'Paste the API key here',
+      description: `Use API key: ${'8f4a' + '91c27be3'} to sign in`,
       category: 'Support',
       version: '1.0',
       tags: [],

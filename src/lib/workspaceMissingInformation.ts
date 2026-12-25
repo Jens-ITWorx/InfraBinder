@@ -1,6 +1,6 @@
 import type { Contract, License, Location, Site, Vendor } from '../types'
 import type { InfraData } from '../types/dataContracts'
-import { buildContractDocumentStatus } from './vendors'
+import { buildContractDocumentStatus, needsRenewalDate } from './vendors'
 import { buildNetworkMissingInformation, buildRackMissingInformation } from './networkReports'
 import { byWorkspace } from './workspaceSelectors'
 import type { MissingInformationItem } from './workspaceTypes'
@@ -124,37 +124,69 @@ export function buildMissingInformation(data: InfraData, workspaceId: string): M
   return [...services, ...assets, ...network, ...racks, ...vendors, ...licenses, ...contracts, ...sites, ...locations, ...procedures]
 }
 
+type PlacementIndex = {
+  assetsBySite: Map<string, string[]>
+  assetsByLocation: Map<string, string[]>
+  /** Assets that at least one live service runs on. */
+  assetsWithService: Set<string>
+}
+
+// One pass over assets and services per data snapshot instead of one per site and location.
+const placementIndexes = new WeakMap<object, PlacementIndex>()
+
+function placementIndex(data: InfraData): PlacementIndex {
+  const cached = placementIndexes.get(data)
+  if (cached) return cached
+  const assetsBySite = new Map<string, string[]>()
+  const assetsByLocation = new Map<string, string[]>()
+  for (const asset of data.assets) {
+    if (asset.archivedAt) continue
+    if (asset.siteId) pushTo(assetsBySite, asset.siteId, asset.id)
+    if (asset.locationId) pushTo(assetsByLocation, asset.locationId, asset.id)
+  }
+  const assetsWithService = new Set<string>()
+  for (const service of data.services) {
+    if (service.archivedAt) continue
+    for (const assetId of service.assetIds ?? []) assetsWithService.add(assetId)
+  }
+  const index = { assetsBySite, assetsByLocation, assetsWithService }
+  placementIndexes.set(data, index)
+  return index
+}
+
+function pushTo(map: Map<string, string[]>, key: string, value: string) {
+  const list = map.get(key)
+  if (list) list.push(value)
+  else map.set(key, [value])
+}
+
+function linkedCoverage(index: PlacementIndex, ownAssetIds: string[] | undefined, placedAssetIds: string[] | undefined, ownServiceIds: string[] | undefined) {
+  const assetIds = [...(ownAssetIds ?? []), ...(placedAssetIds ?? [])]
+  return {
+    hasAssets: assetIds.length > 0,
+    hasServices: Boolean(ownServiceIds?.length) || assetIds.some((id) => index.assetsWithService.has(id)),
+  }
+}
+
 function deriveSiteMissingFields(data: InfraData, site: Site) {
-  const assetIds = [
-    ...(site.assetIds ?? []),
-    ...data.assets.filter((asset) => asset.siteId === site.id && !asset.archivedAt).map((asset) => asset.id),
-  ]
-  const serviceIds = [
-    ...(site.serviceIds ?? []),
-    ...data.services.filter((service) => service.assetIds.some((assetId) => assetIds.includes(assetId)) && !service.archivedAt).map((service) => service.id),
-  ]
+  const index = placementIndex(data)
+  const { hasAssets, hasServices } = linkedCoverage(index, site.assetIds, index.assetsBySite.get(site.id), site.serviceIds)
   return [
     !site.address?.trim() || site.address === 'N/A' ? 'Address' : '',
     !site.primaryContact?.trim() ? 'Primary contact' : '',
     !site.notes?.trim() ? 'Notes' : '',
-    !new Set(assetIds).size ? 'Linked assets' : '',
-    !new Set(serviceIds).size ? 'Linked services' : '',
+    !hasAssets ? 'Linked assets' : '',
+    !hasServices ? 'Linked services' : '',
   ].filter(Boolean)
 }
 
 function deriveLocationMissingFields(data: InfraData, location: Location) {
-  const assetIds = [
-    ...(location.assetIds ?? []),
-    ...data.assets.filter((asset) => asset.locationId === location.id && !asset.archivedAt).map((asset) => asset.id),
-  ]
-  const serviceIds = [
-    ...(location.serviceIds ?? []),
-    ...data.services.filter((service) => service.assetIds.some((assetId) => assetIds.includes(assetId)) && !service.archivedAt).map((service) => service.id),
-  ]
+  const index = placementIndex(data)
+  const { hasAssets, hasServices } = linkedCoverage(index, location.assetIds, index.assetsByLocation.get(location.id), location.serviceIds)
   return [
     !location.siteId ? 'Site' : '',
     !location.type?.trim() ? 'Type' : '',
-    !new Set([...assetIds, ...serviceIds]).size ? 'Linked assets or services' : '',
+    !hasAssets && !hasServices ? 'Linked assets or services' : '',
     !location.notes?.trim() ? 'Notes' : '',
   ].filter(Boolean)
 }
@@ -173,7 +205,7 @@ function deriveLicenseMissingFields(license: License) {
   return [
     !license.vendorId ? 'Vendor' : '',
     !license.productName?.trim() ? 'Product name' : '',
-    !license.renewalDate?.trim() && !license.expiryDate?.trim() ? 'Renewal or expiry date' : '',
+    needsRenewalDate(license) && !license.renewalDate?.trim() && !license.expiryDate?.trim() ? 'Renewal or expiry date' : '',
     !license.assignedUserIds.length && !license.linkedAssetIds.length && !license.linkedServiceIds.length ? 'License scope' : '',
     !license.licenseLocation?.trim() ? 'License location reference' : '',
   ].filter(Boolean)

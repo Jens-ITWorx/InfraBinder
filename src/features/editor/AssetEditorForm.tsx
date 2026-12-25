@@ -6,7 +6,7 @@ import {
   TextInput,
 } from '../../components/forms/FormControls'
 import {
-  hasValidationErrors,
+  mayStore,
   validateAssetDraft,
   type FormValidationResult,
 } from '../../lib/forms'
@@ -14,15 +14,17 @@ import { getSiteName } from '../../lib/workspaceSelectors'
 import type { Asset, Workspace } from '../../types'
 import type { ScopedWorkspaceData } from '../../types/appContracts'
 import type { LocalFirstData } from '../../types/dataContracts'
+import { newRecordId } from '../../lib/recordIds'
 import { FormShell } from './EditorFormShell'
+import { onlyId } from './formDefaults'
 
 export function AssetForm({ mode, item, workspace, data, scoped, onClose, onSave }: { mode: 'create' | 'edit'; item?: Asset; workspace: Workspace; data: LocalFirstData; scoped: ScopedWorkspaceData; onClose: () => void; onSave: (asset: Asset) => void }) {
   const now = new Date().toISOString()
   const [draft, setDraft] = useState<Asset>(() => item ?? {
-    id: `ast-${workspace.id}-${Date.now()}`,
+    id: newRecordId('ast', workspace.id),
     workspaceId: workspace.id,
-    siteId: scoped.sites[0]?.id ?? '',
-    locationId: scoped.locations[0]?.id ?? '',
+    siteId: onlyId(scoped.sites),
+    locationId: '',
     name: '',
     assetType: 'Workstation',
     brand: '',
@@ -43,10 +45,12 @@ export function AssetForm({ mode, item, workspace, data, scoped, onClose, onSave
     updatedAt: now,
   })
   const [validation, setValidation] = useState<FormValidationResult<Partial<Asset>>>()
+  const siteOf = (locationId: string) => scoped.locations.find((location) => location.id === locationId)?.siteId ?? ''
+  const locationFits = (locationId: string, siteId: string) => !siteId || !siteOf(locationId) || siteOf(locationId) === siteId
   const submit = () => {
     const result = validateAssetDraft(draft, data, workspace.id)
     setValidation(result)
-    if (hasValidationErrors(result)) return
+    if (!mayStore(result, validation)) return
     onSave({ ...draft, ...result.value, updatedAt: new Date().toISOString() } as Asset)
   }
   return (
@@ -59,12 +63,15 @@ export function AssetForm({ mode, item, workspace, data, scoped, onClose, onSave
         <TextInput label="Serial number" value={draft.serialNumber} warning={validation?.warnings.serialNumber} onChange={(serialNumber) => setDraft({ ...draft, serialNumber })} />
         <TextInput label="Asset tag" value={draft.assetTag} warning={validation?.warnings.assetTag} onChange={(assetTag) => setDraft({ ...draft, assetTag })} />
         <SelectInput label="Status" value={draft.status} onChange={(status) => setDraft({ ...draft, status: status as Asset['status'] })} options={[['in_use', 'In use'], ['stock', 'Stock'], ['maintenance', 'Maintenance'], ['decommissioned', 'Decommissioned']]} />
-        <SelectInput label="Site" value={draft.siteId} onChange={(siteId) => setDraft({ ...draft, siteId })} options={scoped.sites.map((site) => [site.id, site.name])} />
-        <SelectInput label="Location" value={draft.locationId} onChange={(locationId) => setDraft({ ...draft, locationId })} options={scoped.locations.map((location) => [location.id, `${location.name} (${getSiteName(data, location.siteId)})`])} />
+        <SelectInput label="Site" value={draft.siteId} onChange={(siteId) => setDraft({ ...draft, siteId, locationId: locationFits(draft.locationId, siteId) ? draft.locationId : '' })} options={[['', 'Not assigned'], ...scoped.sites.map((site) => [site.id, site.name] as [string, string])]} />
+        <SelectInput label="Location" value={draft.locationId} onChange={(locationId) => setDraft({ ...draft, locationId, siteId: siteOf(locationId) || draft.siteId })} options={[['', 'Not assigned'], ...scoped.locations.filter((location) => !draft.siteId || !location.siteId || location.siteId === draft.siteId || location.id === draft.locationId).map((location) => [location.id, `${location.name} (${getSiteName(data, location.siteId)})`] as [string, string])]} />
         <SelectInput label="Assigned user" value={draft.assignedUserId ?? ''} onChange={(assignedUserId) => setDraft({ ...draft, assignedUserId })} options={[['', 'Not assigned'], ...scoped.users.map((user) => [user.id, user.displayName] as [string, string])]} />
         <TextInput label="IP address" value={draft.ipAddress} error={validation?.errors.ipAddress} onChange={(ipAddress) => setDraft({ ...draft, ipAddress })} />
         <TextInput label="MAC address" value={draft.macAddress} onChange={(macAddress) => setDraft({ ...draft, macAddress })} />
       </div>
+      <label className="mt-4 flex items-center gap-2 text-sm text-slate-800">
+        <input type="checkbox" checked={draft.rackMounted ?? false} onChange={(event) => setDraft({ ...draft, rackMounted: event.target.checked })} /> Mounted in a rack
+      </label>
       <TextAreaInput label="Notes" value={draft.notes} error={validation?.errors.notes} onChange={(notes) => setDraft({ ...draft, notes })} />
       <div className="grid gap-4 xl:grid-cols-3">
         <RelationSelector label="Linked services" selectedIds={draft.serviceIds} options={scoped.services.map((service) => ({ id: service.id, label: service.name, meta: service.criticality }))} emptyText="No services linked yet. Link a service so support knows what this asset supports." onChange={(serviceIds) => setDraft({ ...draft, serviceIds })} />

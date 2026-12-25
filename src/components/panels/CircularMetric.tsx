@@ -7,10 +7,10 @@ type CircularMetricProps = {
 }
 
 const toneColors = {
-  indigo: '#4f46e5',
-  emerald: '#10b981',
-  amber: '#f59e0b',
-  rose: '#f43f5e',
+  indigo: 'var(--ib-primary)',
+  emerald: 'var(--ib-signal)',
+  amber: 'var(--ib-warning)',
+  rose: 'var(--ib-danger)',
 } as const
 
 const sizeClasses = {
@@ -32,15 +32,18 @@ export function CircularMetric({ value, label, detail, tone = 'indigo', size = '
   return (
     <div className="inline-flex flex-col items-center text-center" role="img" aria-label={`${label}: ${normalizedValue}%${detail ? `, ${detail}` : ''}`}>
       <div
-        className={`grid shrink-0 place-items-center rounded-full shadow-[0_6px_18px_rgba(79,70,229,0.12)] ${sizeClasses[size]}`}
-        style={{ background: `conic-gradient(${color} ${normalizedValue * 3.6}deg, #e9e7ef 0deg)` }}
+        className={`ib-dial grid shrink-0 place-items-center rounded-full ${sizeClasses[size]}`}
+        style={{ background: `conic-gradient(${color} ${normalizedValue * 3.6}deg, var(--ib-surface-raised) 0deg)` }}
+        title={detail ? `${label}: ${normalizedValue}% · ${detail}` : `${label}: ${normalizedValue}%`}
       >
-        <div className="grid h-full w-full place-items-center rounded-full border border-white/80 bg-white shadow-inner">
-          <span className={`font-semibold tracking-[-0.04em] text-[#272832] ${valueClasses[size]}`}>{normalizedValue}%</span>
+        {/* Radial crosshair: on hover a hairline marks exactly where the value ends. */}
+        <span className="ib-dial-needle" style={{ transform: `rotate(${normalizedValue * 3.6}deg)` }} aria-hidden="true" />
+        <div className="grid h-full w-full place-items-center rounded-full bg-white">
+          <span className={`font-semibold tracking-[-0.04em] text-slate-900 ${valueClasses[size]}`}>{normalizedValue}%</span>
         </div>
       </div>
-      <span className="mt-2 text-xs font-semibold text-[#3f3e4d]">{label}</span>
-      {detail ? <span className="mt-0.5 max-w-32 text-xs leading-4 text-[#777587]">{detail}</span> : null}
+      <span className="mt-2 text-xs font-semibold text-slate-800">{label}</span>
+      {detail ? <span className="mt-0.5 max-w-32 text-xs leading-4 text-slate-500">{detail}</span> : null}
     </div>
   )
 }

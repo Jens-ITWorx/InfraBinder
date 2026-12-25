@@ -2,6 +2,7 @@ import type { Template } from '../../types'
 import {
   applyTemplateToWorkspace,
   createWorkspaceFromStarterTemplate,
+  describeTemplateResult,
   previewTemplateApplication,
 } from '../../lib/templates'
 import type { TemplateActionOptions } from './templateActionTypes'
@@ -13,20 +14,22 @@ export function buildTemplateApplicationActions({
   requestConfirm,
   setActiveWorkspaceId,
   setView,
+  setTransientStatus,
 }: TemplateActionOptions) {
   const useTemplateInWorkspace = (template: Template) => {
     const preview = previewTemplateApplication(template)
     requestConfirm({
       title: `Use ${template.name}?`,
-      message: `Scope: ${activeWorkspace.name} only. This will create: ${preview.join(', ')}. Existing objects with the same name are skipped with a warning.`,
+      message: `Scope: ${activeWorkspace.name} only. ${template.templateType === 'review_policy' ? `${preview.join(', ')}. Existing intervals of these record types are replaced.` : `This will create: ${preview.join(', ')}. Existing objects with the same name are skipped with a warning.`}`,
       confirmLabel: 'Use in current workspace',
       cancelLabel: 'Cancel',
       destructive: false,
       cancelStatus: 'Template use cancelled',
       onConfirm: () => {
         const result = applyTemplateToWorkspace(state, template.id, activeWorkspace.id)
-        const status = result.warnings.length ? result.warnings[0] : 'Template applied to current workspace'
-        persistState(result.data, status)
+        const status = describeTemplateResult(result, activeWorkspace.name)
+        if (result.data === state) setTransientStatus(status, 2600)
+        else persistState(result.data, status)
       },
     })
   }

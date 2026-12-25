@@ -9,6 +9,7 @@ export function TemplateLibraryGrid({
   onDuplicate,
   onArchive,
   onUseTemplate,
+  onOpenTemplate,
   onCreateWorkspaceFromStarter,
 }: {
   templates: Template[]
@@ -17,6 +18,7 @@ export function TemplateLibraryGrid({
   onDuplicate: (template: Template) => void
   onArchive: (template: Template) => void
   onUseTemplate: (template: Template) => void
+  onOpenTemplate: (template: Template) => void
   onCreateWorkspaceFromStarter: (template: Template) => void
 }) {
   if (!templates.length) {
@@ -34,6 +36,7 @@ export function TemplateLibraryGrid({
           onDuplicate={onDuplicate}
           onArchive={onArchive}
           onUseTemplate={onUseTemplate}
+          onOpenTemplate={onOpenTemplate}
           onCreateWorkspaceFromStarter={onCreateWorkspaceFromStarter}
         />
       ))}

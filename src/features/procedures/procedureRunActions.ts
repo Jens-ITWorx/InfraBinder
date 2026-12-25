@@ -46,12 +46,14 @@ export function buildProcedureRunActions({ state, persistWithAudit, setTransient
     }
   }
 
-  const onCompleteRun = (run: ProcedureRun, verificationNotes: string) => {
+  const onCompleteRun = (run: ProcedureRun, verificationNotes: string, confirmedOpenSteps = false) => {
     try {
-      const completed = completeProcedureRun(run, verificationNotes)
+      const completed = completeProcedureRun(run, verificationNotes, undefined, confirmedOpenSteps)
       persistRun(completed, `Procedure run completed for ${run.procedureTitle}`, 'Procedure run completed locally')
+      return true
     } catch (error) {
       setTransientStatus(error instanceof Error ? error.message : 'Procedure run completion failed', 2400)
+      return false
     }
   }
 
@@ -59,8 +61,10 @@ export function buildProcedureRunActions({ state, persistWithAudit, setTransient
     try {
       const cancelled = cancelProcedureRun(run, runNotes)
       persistRun(cancelled, `Procedure run cancelled for ${run.procedureTitle}`, 'Procedure run cancelled locally')
+      return true
     } catch (error) {
       setTransientStatus(error instanceof Error ? error.message : 'Procedure run cancellation failed', 2400)
+      return false
     }
   }
 

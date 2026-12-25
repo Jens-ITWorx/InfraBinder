@@ -1,6 +1,22 @@
 import type { DocumentationPack } from './documentationPackTypes'
 import type { LocalFirstData } from '../types/dataContracts'
-import { byWorkspace } from './workspaceSelectors'
+import { linkedNames, nameOf } from './markdownFormat'
+import { scopeWorkspaceData } from './workspaceDataScope'
+import { contractTypeLabel, licenseTypeLabel } from './vendors'
+import { buildMissingInformation } from './workspaceMissingInformation'
+
+const pages = [
+  ['index.html', 'Overview'],
+  ['assets.html', 'Assets'],
+  ['services.html', 'Services'],
+  ['network.html', 'Network'],
+  ['procedures.html', 'Procedures'],
+  ['known-issues.html', 'Known issues'],
+  ['vendors.html', 'Vendors'],
+  ['renewals.html', 'Renewals'],
+  ['documents.html', 'Documents'],
+  ['attachments.html', 'Attachments'],
+]
 
 type SearchIndexItem = {
   type: string
@@ -13,16 +29,9 @@ export function buildStaticDocumentationSite(data: LocalFirstData, workspaceId: 
   const workspace = data.workspaces.find((item) => item.id === workspaceId && !item.archivedAt)
   if (!workspace) throw new Error('Workspace not found')
 
-  const assets = byWorkspace(data.assets, workspaceId)
-  const services = byWorkspace(data.services, workspaceId)
-  const network = byWorkspace(data.networkObjects, workspaceId)
-  const procedures = byWorkspace(data.procedures, workspaceId)
-  const knownIssues = byWorkspace(data.knownIssues, workspaceId)
-  const vendors = byWorkspace(data.vendors, workspaceId)
-  const licenses = byWorkspace(data.licenses, workspaceId)
-  const contracts = byWorkspace(data.contracts, workspaceId)
-  const documents = byWorkspace(data.documents, workspaceId)
-  const attachments = byWorkspace(data.attachments, workspaceId)
+  const scoped = scopeWorkspaceData(data, workspaceId)
+  const { sites, locations, users, assets, services, networkObjects: network, procedures, knownIssues, vendors, licenses, contracts, documents, attachments } = scoped
+  const place = (item: { siteId?: string; locationId?: string }) => [nameOf(sites, item.siteId), nameOf(locations, item.locationId)].filter(Boolean).join(' / ')
   const searchIndex: SearchIndexItem[] = [
     ...assets.map((item) => ({ type: 'Asset', title: item.name, file: 'assets.html', context: item.assetTag || item.ipAddress })),
     ...services.map((item) => ({ type: 'Service', title: item.name, file: 'services.html', context: item.criticality })),
@@ -30,6 +39,8 @@ export function buildStaticDocumentationSite(data: LocalFirstData, workspaceId: 
     ...procedures.map((item) => ({ type: 'Procedure', title: item.title, file: 'procedures.html', context: item.category })),
     ...knownIssues.map((item) => ({ type: 'Known Issue', title: item.title, file: 'known-issues.html', context: item.status })),
     ...vendors.map((item) => ({ type: 'Vendor', title: item.name, file: 'vendors.html', context: item.vendorType })),
+    ...licenses.map((item) => ({ type: 'License', title: item.name, file: 'renewals.html', context: licenseTypeLabel(item.licenseType) })),
+    ...contracts.map((item) => ({ type: 'Contract', title: item.name, file: 'renewals.html', context: contractTypeLabel(item.contractType) })),
     ...documents.map((item) => ({ type: 'Document', title: item.title, file: 'documents.html', context: item.documentType })),
     ...attachments.map((item) => ({ type: 'Attachment', title: item.fileName, file: 'attachments.html', context: item.category })),
   ]
@@ -47,16 +58,23 @@ export function buildStaticDocumentationSite(data: LocalFirstData, workspaceId: 
         `${vendors.length} vendors`,
         `${documents.length} saved documents`,
       ]),
+      h('h2', 'Sites and locations'),
+      table(['Site', 'Location', 'Notes'], [
+        ...sites.map((item) => [item.name, item.address, item.notes]),
+        ...locations.map((item) => [nameOf(sites, item.siteId), item.name, item.notes]),
+      ]),
     ]),
-    htmlFile('assets.html', `${workspace.name} assets`, now, [table(['Name', 'Type', 'Asset tag', 'IP'], assets.map((item) => [item.name, item.assetType, item.assetTag, item.ipAddress]))]),
-    htmlFile('services.html', `${workspace.name} services`, now, [table(['Name', 'Criticality', 'Owner', 'Purpose'], services.map((item) => [item.name, item.criticality, item.owner, item.purpose]))]),
-    htmlFile('network.html', `${workspace.name} network`, now, [table(['Name', 'Type', 'Status', 'CIDR/IP'], network.map((item) => [item.name, item.networkType, item.status, item.cidr ?? item.ipAddress ?? '']))]),
-    htmlFile('procedures.html', `${workspace.name} procedures`, now, [table(['Title', 'Category', 'Purpose'], procedures.map((item) => [item.title, item.category, item.purpose]))]),
-    htmlFile('known-issues.html', `${workspace.name} known issues`, now, [table(['Title', 'Status', 'Impact'], knownIssues.map((item) => [item.title, item.status, item.impact]))]),
-    htmlFile('vendors.html', `${workspace.name} vendors`, now, [table(['Name', 'Type', 'Support'], vendors.map((item) => [item.name, item.vendorType, item.supportEmail || item.supportUrl]))]),
-    htmlFile('renewals.html', `${workspace.name} renewals`, now, [table(['Type', 'Name', 'Renewal', 'Expiry/End'], [
-      ...licenses.map((item) => ['License', item.name, item.renewalDate, item.expiryDate]),
-      ...contracts.map((item) => ['Contract', item.name, item.renewalDate, item.endDate]),
+    htmlFile('assets.html', `${workspace.name} assets`, now, [table(['Name', 'Type', 'Asset tag', 'IP', 'Location', 'Assigned user', 'Notes'], assets.map((item) => [item.name, item.assetType, item.assetTag, item.ipAddress, place(item), nameOf(users, item.assignedUserId), item.notes]))]),
+    htmlFile('services.html', `${workspace.name} services`, now, [table(['Name', 'Criticality', 'Owner', 'Purpose', 'Escalation', 'Notes'], services.map((item) => [item.name, item.criticality, item.owner, item.purpose, item.escalation, item.notes]))]),
+    htmlFile('network.html', `${workspace.name} network`, now, [table(['Name', 'Type', 'Status', 'CIDR/IP', 'Location', 'Notes'], network.map((item) => [item.name, item.networkType, item.status, item.cidr ?? item.ipAddress ?? '', place(item), item.notes]))]),
+    htmlFile('procedures.html', `${workspace.name} procedures`, now, procedures.length
+      ? procedures.flatMap((item) => [h('h2', item.title), h('p', [item.category, item.purpose].filter(Boolean).join(' - ')), numbered(item.steps), h('p', `Verification: ${item.verification || 'Not documented'}`), h('p', `Escalation: ${item.escalation || 'Not documented'}`)])
+      : [table([], [])]),
+    htmlFile('known-issues.html', `${workspace.name} known issues`, now, [table(['Title', 'Status', 'Impact', 'Symptoms', 'Workaround'], knownIssues.map((item) => [item.title, item.status, item.impact, item.symptoms, item.workaround]))]),
+    htmlFile('vendors.html', `${workspace.name} vendors`, now, [table(['Name', 'Type', 'Support', 'Phone', 'Notes'], vendors.map((item) => [item.name, item.vendorType, item.supportEmail || item.supportUrl, item.supportPhone, item.notes]))]),
+    htmlFile('renewals.html', `${workspace.name} renewals`, now, [table(['Type', 'Name', 'Vendor', 'Renewal', 'Expiry/End', 'Covers', 'Notes'], [
+      ...licenses.map((item) => ['License', item.name, nameOf(vendors, item.vendorId), item.renewalDate, item.expiryDate, linkedNames([...item.linkedAssetIds, ...item.linkedServiceIds], [...assets, ...services], ''), item.notes]),
+      ...contracts.map((item) => ['Contract', item.name, nameOf(vendors, item.vendorId), item.renewalDate, item.endDate, linkedNames([...item.linkedAssetIds, ...item.linkedServiceIds], [...assets, ...services], ''), [item.contactNotes, item.notes].filter(Boolean).join(' - ')]),
     ])]),
     htmlFile('documents.html', `${workspace.name} saved documents`, now, [table(['Title', 'Type', 'Status', 'Generated'], documents.map((item) => [item.title, item.documentType, item.status ?? 'generated', item.generatedAt]))]),
     htmlFile('attachments.html', `${workspace.name} attachments`, now, [table(['Filename', 'Category', 'Description'], attachments.map((item) => [item.fileName, item.category, item.description]))]),
@@ -73,6 +91,8 @@ export function buildStaticDocumentationSite(data: LocalFirstData, workspaceId: 
     generatedAt: now,
     folderName: `${slug(workspace.name)}-static-site`,
     files,
+    attachments: [],
+    counts: { sites: sites.length, assets: assets.length, services: services.length, attachments: 0, debt: buildMissingInformation(scoped, workspaceId).length },
     binaryFiles: [],
     includedCount: files.length,
     excludedCount: data.workspaces.filter((item) => item.id !== workspaceId && !item.archivedAt).length,
@@ -94,7 +114,7 @@ function htmlFile(name: string, title: string, generatedAt: string, body: string
       '<style>body{font-family:system-ui,-apple-system,Segoe UI,sans-serif;margin:32px;line-height:1.5;color:#0f172a}table{border-collapse:collapse;width:100%;margin-top:16px}th,td{border:1px solid #cbd5e1;padding:8px;text-align:left;vertical-align:top}th{background:#f1f5f9}nav a{margin-right:12px;color:#4338ca}.meta{color:#475569;font-size:14px}</style>',
       '</head>',
       '<body>',
-      '<nav><a href="index.html">Overview</a><a href="assets.html">Assets</a><a href="services.html">Services</a><a href="network.html">Network</a><a href="documents.html">Documents</a></nav>',
+      `<nav>${pages.map(([file, label]) => `<a href="${file}">${label}</a>`).join('')}</nav>`,
       `<p class="meta">Generated at: ${escapeHtml(generatedAt)} - Data source: local-first browser data</p>`,
       ...body,
       '</body>',
@@ -103,7 +123,7 @@ function htmlFile(name: string, title: string, generatedAt: string, body: string
   }
 }
 
-function table(headers: string[], rows: string[][]) {
+function table(headers: string[], rows: Array<Array<string | undefined>>) {
   if (!rows.length) return '<p>No records in this section.</p>'
   return `<table><thead><tr>${headers.map((header) => h('th', header)).join('')}</tr></thead><tbody>${rows.map((row) => `<tr>${row.map((cell) => h('td', cell)).join('')}</tr>`).join('')}</tbody></table>`
 }
@@ -112,7 +132,9 @@ function list(items: string[]) {
   return `<ul>${items.map((item) => h('li', item)).join('')}</ul>`
 }
 
-function h(tag: string, value: string) {
+const numbered = (items: string[]) => `<ol>${items.map((item) => h('li', item)).join('')}</ol>`
+
+function h(tag: string, value?: string) {
   return `<${tag}>${escapeHtml(value)}</${tag}>`
 }
 

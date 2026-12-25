@@ -1,14 +1,17 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { Building2, MapPin, Plus, Search, X } from 'lucide-react'
+import { useMemo, useState, type ReactNode } from 'react'
+import { Plus, Search, X } from 'lucide-react'
 import type { Location, Site, Workspace } from '../../types'
 import type { LocalFirstData } from '../../types/dataContracts'
+import type { ObjectFocus } from '../../lib/objectFocus'
 import { getSiteName } from '../../lib/workspaceSelectors'
 import { EmptyState } from '../../components/panels/EmptyState'
 import { CollectionInsights } from '../../components/panels/CollectionInsights'
 import { PageHeader } from '../../components/panels/PageHeader'
+import { DomainMark } from '../../components/domain/DomainMark'
 import { QualityBar } from '../../components/panels/QualityBar'
 import type { AttachmentHandlers, LifecycleHandlers } from '../../types/viewContracts'
 import { LocationDetail, SiteDetail } from './SiteLocationDetails'
+import { useObjectFocus } from '../shared/useObjectFocus'
 
 export function SitesView({
   workspace,
@@ -26,7 +29,7 @@ export function SitesView({
   siteLifecycle,
   locationLifecycle,
   attachmentHandlers,
-  focusObjectId,
+  objectFocus,
 }: {
   workspace: Workspace
   data: LocalFirstData
@@ -43,7 +46,7 @@ export function SitesView({
   siteLifecycle: LifecycleHandlers<Site>
   locationLifecycle: LifecycleHandlers<Location>
   attachmentHandlers: AttachmentHandlers
-  focusObjectId?: string
+  objectFocus?: ObjectFocus
 }) {
   const list = useMemo(() => [
     ...sites.map((site) => ({ id: site.id, type: 'site' as const, title: site.name, meta: `${site.type} - ${site.address || 'No address'}`, quality: site.qualityScore ?? 0, item: site })),
@@ -62,9 +65,11 @@ export function SitesView({
   )
   const hasVisibleResults = filter === 'site' ? visibleSites.length > 0 : filter === 'location' ? visibleLocations.length > 0 : visibleSites.length > 0 || visibleLocations.length > 0
   const averageQuality = list.length ? list.reduce((sum, item) => sum + item.quality, 0) / list.length : 0
-  useEffect(() => {
-    if (focusObjectId && list.some((item) => item.id === focusObjectId)) setSelectedId(focusObjectId)
-  }, [focusObjectId, list])
+  useObjectFocus(objectFocus, list, (id) => {
+    setSelectedId(id)
+    setFilter('all')
+    setQuery('')
+  })
   return (
     <section>
       <PageHeader
@@ -119,17 +124,17 @@ export function SitesView({
           </div>
           <div className="max-h-[680px] overflow-auto">
             {(filter === 'all' || filter === 'site') && visibleSites.length > 0 && (
-              <PlaceGroup label="Sites" count={visibleSites.length} icon={<Building2 size={14} />} tone="indigo">
+              <PlaceGroup label="Sites" count={visibleSites.length}>
                 {visibleSites.map((site) => <PlaceRow key={site.id} title={site.name} meta={`${site.type} · ${site.address || 'No address documented'}`} type="Site" quality={site.qualityScore ?? 0} selected={selected?.id === site.id} onClick={() => setSelectedId(site.id)} />)}
               </PlaceGroup>
             )}
             {(filter === 'all' || filter === 'location') && visibleLocations.length > 0 && (
-              <PlaceGroup label="Locations" count={visibleLocations.length} icon={<MapPin size={14} />} tone="sky">
+              <PlaceGroup label="Locations" count={visibleLocations.length}>
                 {sites.map((site) => {
                   const siteLocations = visibleLocations.filter((location) => location.siteId === site.id)
                   if (!siteLocations.length) return null
                   return <div key={site.id}>
-                    <div className="border-y border-slate-100 bg-slate-50/70 px-4 py-1.5 text-xs font-semibold uppercase tracking-[0.06em] text-slate-500">Inside {site.name}</div>
+                    <div className="border-y border-slate-100 px-4 py-1.5 text-xs text-slate-500">Inside {site.name}</div>
                     {siteLocations.map((location) => <PlaceRow key={location.id} title={location.name} meta={`${location.type || 'Location'} · ${site.name}`} type="Location" quality={location.qualityScore ?? 0} selected={selected?.id === location.id} onClick={() => setSelectedId(location.id)} nested />)}
                   </div>
                 })}
@@ -149,24 +154,21 @@ export function SitesView({
   )
 }
 
-function PlaceGroup({ label, count, icon, tone, children }: { label: string; count: number; icon: ReactNode; tone: 'indigo' | 'sky'; children: ReactNode }) {
+function PlaceGroup({ label, count, children }: { label: string; count: number; children: ReactNode }) {
   return <section>
-    <div className={`sticky top-0 z-10 flex items-center gap-2 border-b px-4 py-2 text-xs font-semibold ${tone === 'indigo' ? 'border-indigo-100 bg-indigo-50 text-indigo-900' : 'border-sky-100 bg-sky-50 text-sky-900'}`}>
-      {icon}<span>{label}</span><span className="ml-auto font-mono text-xs opacity-75">{count}</span>
-    </div>
+    <div className="ib-group-head sticky top-0 z-10"><span>{label}</span><span>{count}</span></div>
     <div className="divide-y divide-slate-100">{children}</div>
   </section>
 }
 
 function PlaceRow({ title, meta, type, quality, selected, nested = false, onClick }: { title: string; meta: string; type: 'Site' | 'Location'; quality: number; selected: boolean; nested?: boolean; onClick: () => void }) {
-  const isSite = type === 'Site'
-  return <button type="button" className={`group block w-full border-l-[3px] text-left transition ${nested ? 'pl-3' : ''} ${selected ? isSite ? 'border-indigo-600 bg-indigo-50/80' : 'border-sky-500 bg-sky-50/70' : 'border-transparent hover:bg-slate-50'}`} onClick={onClick}>
-    <div className="flex gap-3 p-3.5">
-      <span className={`mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-lg ${isSite ? 'bg-indigo-100 text-indigo-700' : 'bg-sky-100 text-sky-700'}`}>{isSite ? <Building2 size={16} /> : <MapPin size={16} />}</span>
+  return <button type="button" className={`ib-row block w-full text-left ${nested ? 'pl-3' : ''}`} data-selected={selected} onClick={onClick}>
+    <div className="flex gap-3 px-4 py-3">
+      <DomainMark type={type} />
       <span className="min-w-0 flex-1">
-        <span className="flex items-start justify-between gap-2"><span className="truncate text-sm font-semibold text-slate-900">{title}</span><span className={`rounded-full border px-2 py-0.5 font-mono text-xs font-semibold uppercase tracking-wide ${isSite ? 'border-indigo-200 bg-indigo-50 text-indigo-700' : 'border-sky-200 bg-sky-50 text-sky-700'}`}>{type}</span></span>
-        <span className="mt-1 block truncate text-xs text-slate-500">{meta}</span>
-        <span className="mt-2.5 block"><QualityBar score={quality} /></span>
+        <span className="block truncate text-sm font-medium text-slate-900">{title}</span>
+        <span className="mt-0.5 block truncate text-xs text-slate-500">{meta}</span>
+        <span className="mt-2 block"><QualityBar score={quality} /></span>
       </span>
     </div>
   </button>

@@ -37,26 +37,29 @@ export function VendorCard({
   attachmentHandlers: AttachmentHandlers
 }) {
   const contracts = data.contracts.filter((contract) => contract.vendorId === vendor.id && !contract.archivedAt)
+  const detailRows: [string, string][] = [
+    ['Support role', vendor.supportContactRole || 'Not documented'],
+    ['Support hours', vendor.supportHours || 'Not documented'],
+    ['Account reference', vendor.accountReference || 'Not documented'],
+    ['Credential location', vendor.credentialLocation || 'Reference missing'],
+    ...costInfoRows(vendor),
+  ]
   return (
     <FeatureCard focused={focused}>
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h2 className="text-lg font-semibold text-slate-950">{vendor.name}</h2>
-          <p className="mt-1 text-sm text-slate-500">{vendorTypeLabel(vendor.vendorType)} vendor</p>
-        </div>
-        <Badge tone="blue">Scope: {workspace.name} only</Badge>
+      <div className="min-w-0" data-vendor-card={vendor.name}>
+        <h2 className="text-lg font-semibold text-slate-950">{vendor.name}</h2>
+        <p className="mt-1 text-sm text-slate-500">{vendorTypeLabel(vendor.vendorType)} vendor</p>
+        <InfoGrid rows={[
+          ['Support URL', vendor.supportUrl || 'Not documented'],
+          ['Support email', vendor.supportEmail || 'Not documented'],
+          ['Support phone', vendor.supportPhone || 'Not documented'],
+          ['Support contact', vendor.supportContactName || 'Not documented'],
+        ]} />
+        <details className="ib-more-details">
+          <summary>{detailRows.length} more fields · role, hours, account, credentials and cost</summary>
+          <InfoGrid rows={detailRows} />
+        </details>
       </div>
-      <InfoGrid rows={[
-        ['Support URL', vendor.supportUrl || 'Not documented'],
-        ['Support email', vendor.supportEmail || 'Not documented'],
-        ['Support phone', vendor.supportPhone || 'Not documented'],
-        ['Support contact', vendor.supportContactName || 'Not documented'],
-        ['Support role', vendor.supportContactRole || 'Not documented'],
-        ['Support hours', vendor.supportHours || 'Not documented'],
-        ['Account reference', vendor.accountReference || 'Not documented'],
-        ['Credential location', vendor.credentialLocation || 'Reference missing'],
-        ...costInfoRows(vendor),
-      ]} />
       <Section title="Escalation path"><p className="text-sm leading-6 text-slate-700">{vendor.escalationPath || 'No escalation path documented.'}</p></Section>
       <ReviewMetadataCard item={vendor} />
       <Section title="Relation context">

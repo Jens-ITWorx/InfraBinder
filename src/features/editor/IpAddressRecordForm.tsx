@@ -3,10 +3,12 @@ import type { ScopedWorkspaceData } from '../../types/appContracts'
 import type { IpAddressRecord, Workspace } from '../../types'
 import type { LocalFirstData } from '../../types/dataContracts'
 import { RelationSelector, SelectInput, TextAreaInput, TextInput } from '../../components/forms/FormControls'
-import { hasValidationErrors, type FormValidationResult } from '../../lib/forms'
+import { mayStore, type FormValidationResult } from '../../lib/forms'
 import { validateIpAddressRecordDraft } from '../../lib/networkValidation'
 import { networkTypeLabel } from '../../lib/networkUtils'
+import { newRecordId } from '../../lib/recordIds'
 import { FormShell } from './EditorFormShell'
+import { TagField } from './TagField'
 
 export function IpAddressRecordForm({ mode, item, workspace, data, scoped, onClose, onSave }: { mode: 'create' | 'edit'; item?: IpAddressRecord; workspace: Workspace; data: LocalFirstData; scoped: ScopedWorkspaceData; onClose: () => void; onSave: (record: IpAddressRecord) => void }) {
   const now = new Date().toISOString()
@@ -14,7 +16,7 @@ export function IpAddressRecordForm({ mode, item, workspace, data, scoped, onClo
     ...item,
     linkedServiceIds: item.linkedServiceIds ?? [],
   } : {
-    id: `ip-${workspace.id}-${Date.now()}`,
+    id: newRecordId('ip', workspace.id),
     workspaceId: workspace.id,
     ipAddress: '',
     status: 'unknown',
@@ -30,8 +32,7 @@ export function IpAddressRecordForm({ mode, item, workspace, data, scoped, onClo
   const submit = () => {
     const result = validateIpAddressRecordDraft(draft, data, workspace.id) as FormValidationResult<Partial<IpAddressRecord>>
     setValidation(result)
-    if (hasValidationErrors(result)) return
-    if (Object.keys(result.warnings).length && JSON.stringify(validation?.warnings ?? {}) !== JSON.stringify(result.warnings)) return
+    if (!mayStore(result, validation)) return
     onSave({ ...draft, ...result.value, updatedAt: new Date().toISOString() } as IpAddressRecord)
   }
   const subnetOptions = scoped.networkObjects
@@ -50,6 +51,7 @@ export function IpAddressRecordForm({ mode, item, workspace, data, scoped, onClo
         <SelectInput label="Linked network object" value={draft.linkedNetworkObjectId ?? ''} error={validation?.errors.linkedNetworkObjectId} onChange={(linkedNetworkObjectId) => setDraft({ ...draft, linkedNetworkObjectId })} options={[['', 'No network object linked'], ...networkObjectOptions]} />
       </div>
       <RelationSelector label="Linked services" selectedIds={draft.linkedServiceIds} options={scoped.services.map((service) => ({ id: service.id, label: service.name, meta: service.criticality }))} emptyText="No services linked yet. Link a service when this IP supports a business function." onChange={(linkedServiceIds) => setDraft({ ...draft, linkedServiceIds })} />
+      <TagField tags={scoped.tags} value={draft.tagIds} onChange={(tagIds) => setDraft({ ...draft, tagIds })} />
       <TextAreaInput label="Notes" value={draft.notes} error={validation?.errors.notes} onChange={(notes) => setDraft({ ...draft, notes })} />
     </FormShell>
   )

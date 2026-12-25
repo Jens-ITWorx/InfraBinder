@@ -1,8 +1,8 @@
 import type { LocalFirstData } from '../types/dataContracts'
 import type { ProcedureRun, ProcedureRunStep, ProcedureRunStepStatus } from '../types'
 import { normalizeProcedureSteps, procedureStepTypeLabel } from './procedures'
-
-const forbiddenRunTextPattern = /\b(password|secret|token|api\s*key|apikey|private\s*key|license\s*key)\b/i
+import { newRecordId } from './recordIds'
+import { containsSecretValue } from './secretPatterns'
 
 export function startProcedureRun(data: LocalFirstData, procedureId: string, now = new Date().toISOString()): ProcedureRun {
   const procedure = data.procedures.find((item) => item.id === procedureId && !item.archivedAt)
@@ -15,7 +15,7 @@ export function startProcedureRun(data: LocalFirstData, procedureId: string, now
     notes: step.notes,
   }))
   return {
-    id: `run-${procedure.id}-${compactTimestamp(now)}`,
+    id: newRecordId('run', procedure.id),
     workspaceId: procedure.workspaceId,
     procedureId: procedure.id,
     procedureTitle: procedure.title,
@@ -51,12 +51,18 @@ export function updateProcedureRunStep(
   }
 }
 
-export function completeProcedureRun(run: ProcedureRun, verificationNotes = '', now = new Date().toISOString()): ProcedureRun {
+export const openRunSteps = (run: ProcedureRun) => run.steps.filter((step) => step.status === 'pending')
+
+/** Every step needs a result; steps left open are accepted only when that was confirmed, and are recorded as such. */
+export function completeProcedureRun(run: ProcedureRun, verificationNotes = '', now = new Date().toISOString(), confirmedOpenSteps = false): ProcedureRun {
   if (verificationNotes) assertNoRunSecrets(verificationNotes)
+  const open = openRunSteps(run)
+  if (open.length && !confirmedOpenSteps) throw new Error(`Mark every step as done, skipped or failed first. Steps without a result: ${open.length}.`)
   return {
     ...run,
     status: 'completed',
     verificationNotes,
+    ...(open.length ? { confirmedOpenStepIds: open.map((step) => step.stepId) } : {}),
     completedAt: now,
     updatedAt: now,
   }
@@ -117,6 +123,7 @@ export function buildProcedureRunMarkdown(data: LocalFirstData, run: ProcedureRu
     `- Pending: ${pending}`,
     `- Skipped: ${skipped}`,
     `- Failed: ${failed}`,
+    ...(run.confirmedOpenStepIds?.length ? [`- Completed with ${run.confirmedOpenStepIds.length} open steps, confirmed by ${run.startedBy}`] : []),
     '',
     '## Steps',
     run.steps.length
@@ -148,11 +155,7 @@ function normalizeProcedureRunStep(step: ProcedureRunStep): ProcedureRunStep {
 }
 
 function assertNoRunSecrets(value: string) {
-  if (forbiddenRunTextPattern.test(value)) throw new Error('Remove password, secret, token or API key terms before saving run notes.')
-}
-
-function compactTimestamp(value: string) {
-  return value.replace(/\D/g, '').slice(0, 14)
+  if (containsSecretValue(value)) throw new Error('Remove password, secret, token or API key terms before saving run notes.')
 }
 
 function isProcedureRunStatus(value: unknown): value is ProcedureRun['status'] {

@@ -1,17 +1,27 @@
-import type { ReactNode } from 'react'
+import { useContext, type ReactNode } from 'react'
+import { PageIdentity } from '../domain/domains'
+import { InfoHint } from './InfoHint'
 
-export function PageHeader({ title, description, action, eyebrow, visual }: { title: string; description: string; action?: ReactNode; eyebrow?: string; visual?: ReactNode }) {
+/**
+ * The page's title plate: a display title over a light streak in the page's
+ * colour (the shell sets --ib-domain), with the page's actions on the right.
+ */
+export function PageHeader({ title, description, action, eyebrow }: { title: string; description: string; action?: ReactNode; eyebrow?: string }) {
+  const identity = useContext(PageIdentity)
+  const Glyph = identity?.icon
   return (
-    <header className={`ib-page-header ${visual ? 'ib-page-header-visual' : ''}`}>
-      <div className={`relative z-10 flex flex-col justify-between gap-4 ${visual ? 'items-start' : 'md:flex-row md:items-center'}`}>
+    <header className="ib-page-header">
+      <div className="relative z-10 flex flex-col justify-between gap-4 md:flex-row md:items-end">
         <div className="min-w-0">
           {eyebrow ? <div className="ib-kicker mb-1">{eyebrow}</div> : null}
-          <h1 className="break-words text-[1.75rem] font-[680] tracking-[-0.045em] text-[#171820] sm:text-[2rem]">{title}</h1>
-          <p className="mt-2 max-w-3xl text-[13px] leading-[1.6] text-[#696878]">{description}</p>
+          <div className="flex min-w-0 items-center gap-1.5">
+            {Glyph ? <Glyph size={20} strokeWidth={1.5} className="ib-page-glyph" aria-hidden="true" /> : null}
+            <h1 className="ib-page-title min-w-0">{title}</h1>
+            {description ? <InfoHint text={description} label={`About ${title}`} /> : null}
+          </div>
         </div>
         {action ? <div className="min-w-0 md:shrink-0">{action}</div> : null}
       </div>
-      {visual ? <div className="ib-page-header-art">{visual}</div> : null}
     </header>
   )
 }

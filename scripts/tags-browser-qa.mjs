@@ -1,5 +1,5 @@
-import { clickButton, expectVisibleText, hasHorizontalOverflow, isReachable, resolveBrowserExecutable } from './browserQaHelpers.mjs'
-import { createBrowserQaSession, openSeededInfraBinder, assertNoConsoleErrors, openPrimaryWorkspace } from './browserQaScenarios.mjs'
+import { awaitDownload, clickButton, expectVisibleText, hasHorizontalOverflow, isReachable, resolveBrowserExecutable } from './browserQaHelpers.mjs'
+import { assertNoConsoleErrors, createBrowserQaSession, openPrimaryWorkspace, openSeededInfraBinder, switchWorkspace } from './browserQaScenarios.mjs'
 
 const baseUrl = process.env.QA_BASE_URL ?? 'http://127.0.0.1:5174/'
 const executablePath = resolveBrowserExecutable()
@@ -11,7 +11,7 @@ try {
   await openSeededInfraBinder(page, baseUrl)
 
   await openPrimaryWorkspace(page, null)
-  await page.getByRole('heading', { name: 'Operational map', exact: true }).waitFor({ state: 'visible', timeout: 10_000 })
+  await page.getByRole('heading', { name: 'Relationship map', exact: true }).waitFor({ state: 'visible', timeout: 10_000 })
 
   await clickButton(page, 'Settings')
   await clickButton(page, 'Templates & tags')
@@ -42,12 +42,10 @@ try {
   await clickButton(page, 'Pack Builder')
   await expectVisibleText(page, '24_tags.md')
   await expectVisibleText(page, '25_saved_views.md')
-  const downloadPromise = page.waitForEvent('download', { timeout: 10_000 })
-  await clickButton(page, 'Generate ZIP')
-  await downloadPromise
+  await awaitDownload(page, () => clickButton(page, 'Generate ZIP'))
   await expectVisibleText(page, 'ZIP downloaded')
 
-  await page.locator('header select').selectOption('ws-nova')
+  await switchWorkspace(page, 'ws-nova')
   await clickButton(page, 'Search')
   await page.getByPlaceholder('Search active workspace...').fill('LP-MAG-02')
   await expectVisibleText(page, 'No Nova Accountancy results')

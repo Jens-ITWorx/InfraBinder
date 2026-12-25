@@ -21,6 +21,8 @@ const forbiddenPatterns = [
   { pattern: /\basync\s+function\s+stopServer\b/, label: 'local stopServer helper' },
   { pattern: /\basync\s+function\s+setImportText\b/, label: 'local import textarea page object' },
   { pattern: /\basync\s+function\s+openCommandPaletteItem\b/, label: 'local command palette page object' },
+  { pattern: /locator\('header select[^']*'\)\.selectOption/, label: 'workspace switch that does not wait; use switchWorkspace' },
+  { pattern: /waitForEvent\('download'/, label: 'local download wait; use awaitDownload' },
   { pattern: /\bserver\.kill\s*\(/, label: 'direct server.kill call' },
 ]
 

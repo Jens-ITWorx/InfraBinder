@@ -6,6 +6,8 @@ export interface WorkspaceHealthSection {
   id: 'documentation' | 'review' | 'backup' | 'renewals' | 'network' | 'capture' | 'integrity' | 'attachments'
   label: string
   severity: ReportSeverity
+  /** Number of open findings behind this section; the single count every surface shows. */
+  count: number
   score: number
   summary: string
   recommendedAction: string

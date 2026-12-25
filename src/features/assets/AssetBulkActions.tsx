@@ -34,7 +34,7 @@ export function AssetBulkActions({
     onOpenChange(false)
   }
   return (
-    <div className={open ? 'w-full rounded-xl border border-indigo-100 bg-white p-3 shadow-[var(--ib-shadow-card)] md:min-w-[34rem]' : 'flex justify-end'}>
+    <div className={open ? 'w-full rounded-xl border border-indigo-100 bg-white p-3 md:min-w-[34rem]' : 'flex justify-end'}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         {open && <div>
           <div className="text-sm font-medium text-slate-700">{open ? `${selectedIds.length} selected` : 'Asset selection'}</div>

@@ -1,4 +1,4 @@
-import { SignJWT, jwtVerify } from 'jose'
+import { SignJWT, jwtVerify, type JWTPayload } from 'jose'
 import { randomUUID } from 'node:crypto'
 import { canAccessHomelab, canonicalAccountEmail, config } from '../config.ts'
 import { getSessionVersion, isSessionRevoked, registerSession, validateAndTouchSession } from '../data/store.ts'
@@ -75,30 +75,29 @@ export async function signSession(identity: Identity): Promise<string> {
 
 export async function verifySession(token: string | undefined): Promise<Identity | null> {
   if (!token) return null
+  let payload: JWTPayload
   try {
-    const { payload } = await jwtVerify(token, secretKey, {
-      issuer: 'infrabinder',
-      audience: 'infrabinder-app',
-    })
-    const email = canonicalAccountEmail(String(payload.email ?? ''))
-    const provider = payload.provider
-    if (provider !== 'local' && provider !== 'entra' && provider !== 'entra-demo') return null
-    if (!payload.jti || isSessionRevoked(payload.jti) || Number(payload.sessionVersion ?? 0) !== getSessionVersion(email) || !validateAndTouchSession(payload.jti, config.session.idleTimeoutSeconds)) return null
-    return {
-      sub: String(payload.sub),
-      email,
-      name: String(payload.name ?? ''),
-      jobTitle: String(payload.jobTitle ?? ''),
-      provider,
-      tenantId: payload.tenantId ? String(payload.tenantId) : undefined,
-      mfa: Boolean(payload.mfa),
-      // Re-derive entitlement from current config rather than trusting the token
-      // alone, so allowlist changes take effect immediately.
-      canAccessHomelab: providerCanAccessHomelab(provider, email),
-      sessionId: payload.jti,
-      sessionExpiresAt: payload.exp ? new Date(payload.exp * 1000).toISOString() : undefined,
-    }
+    ({ payload } = await jwtVerify(token, secretKey, { issuer: 'infrabinder', audience: 'infrabinder-app' }))
   } catch {
     return null
+  }
+  // A failing database must surface as an error, not as "signed out".
+  const email = canonicalAccountEmail(String(payload.email ?? ''))
+  const provider = payload.provider
+  if (provider !== 'local' && provider !== 'entra' && provider !== 'entra-demo') return null
+  if (!payload.jti || isSessionRevoked(payload.jti) || Number(payload.sessionVersion ?? 0) !== getSessionVersion(email) || !validateAndTouchSession(payload.jti, config.session.idleTimeoutSeconds)) return null
+  return {
+    sub: String(payload.sub),
+    email,
+    name: String(payload.name ?? ''),
+    jobTitle: String(payload.jobTitle ?? ''),
+    provider,
+    tenantId: payload.tenantId ? String(payload.tenantId) : undefined,
+    mfa: Boolean(payload.mfa),
+    // Re-derive entitlement from current config rather than trusting the token
+    // alone, so allowlist changes take effect immediately.
+    canAccessHomelab: providerCanAccessHomelab(provider, email),
+    sessionId: payload.jti,
+    sessionExpiresAt: payload.exp ? new Date(payload.exp * 1000).toISOString() : undefined,
   }
 }

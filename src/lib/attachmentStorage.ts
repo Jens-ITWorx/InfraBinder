@@ -1,5 +1,6 @@
 import type { LocalFirstData } from '../types/dataContracts'
 import type { AttachmentBlobRecord } from './attachmentBlobStore'
+import { HOMELAB_WORKSPACE_ID, isFileOfWorkspace } from './restrictedWorkspaceId'
 
 export interface AttachmentStorageReport {
   metadataCount: number
@@ -13,9 +14,17 @@ export interface AttachmentStorageReport {
   workspaceSizes: { workspaceId: string; workspaceName: string; metadataCount: number; size: number }[]
 }
 
-export function buildAttachmentStorageReport(data: LocalFirstData, records: AttachmentBlobRecord[] = []): AttachmentStorageReport {
+/**
+ * `stored` is null while the browser has not answered yet; nothing can be called
+ * missing then. A file that a rollback snapshot refers to is still in use, and
+ * so are the files of a Homelab workspace that is hidden while offline.
+ */
+export function buildAttachmentStorageReport(data: LocalFirstData, stored: AttachmentBlobRecord[] | null, snapshots: LocalFirstData[] = []): AttachmentStorageReport {
+  const records = stored ?? []
+  const storedIds = new Set(records.map((record) => record.attachmentId))
   const activeAttachments = data.attachments.filter((attachment) => !attachment.archivedAt)
-  const attachmentIds = new Set(data.attachments.map((attachment) => attachment.id))
+  const attachmentIds = new Set([data, ...snapshots].flatMap((source) => source.attachments ?? []).map((attachment) => attachment.id))
+  const homelabShown = data.workspaces.some((workspace) => workspace.id === HOMELAB_WORKSPACE_ID)
   const metadataSize = activeAttachments.reduce((total, attachment) => total + attachment.fileSize, 0)
   const blobSize = records.reduce((total, record) => total + record.fileSize, 0)
 
@@ -26,10 +35,10 @@ export function buildAttachmentStorageReport(data: LocalFirstData, records: Atta
     blobSize,
     totalSize: metadataSize + blobSize,
     missingBlobAttachmentIds: activeAttachments
-      .filter((attachment) => !attachment.storageRef && !attachment.blobDataUrl)
+      .filter((attachment) => !attachment.blobDataUrl && (!attachment.storageRef || (stored && !storedIds.has(attachment.id))))
       .map((attachment) => attachment.id),
     orphanedBlobIds: records
-      .filter((record) => !attachmentIds.has(record.attachmentId))
+      .filter((record) => !attachmentIds.has(record.attachmentId) && (homelabShown || !isFileOfWorkspace(record.attachmentId, HOMELAB_WORKSPACE_ID)))
       .map((record) => record.attachmentId),
     largestFiles: activeAttachments
       .map((attachment) => ({

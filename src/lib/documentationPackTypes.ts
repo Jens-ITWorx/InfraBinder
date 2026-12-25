@@ -1,4 +1,4 @@
-import type { Workspace } from '../types'
+import type { Attachment, Workspace } from '../types'
 
 export type DocumentationPackType = 'full-workspace' | 'site-handover' | 'service-runbook' | 'missing-information'
 
@@ -40,6 +40,10 @@ export interface DocumentationPack {
   folderName: string
   generatedAt: string
   files: DocumentationPackFile[]
+  /** The attachments that belong to this pack; their files are loaded when the ZIP is built. */
+  attachments: Attachment[]
+  /** How many records the pack really contains, after its scope and template settings. */
+  counts: { sites: number; assets: number; services: number; attachments: number; debt: number }
   binaryFiles: DocumentationPackBinaryFile[]
   includedCount: number
   excludedCount: number

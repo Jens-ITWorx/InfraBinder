@@ -15,7 +15,7 @@ function MetricGroup({ label, icon: Icon, metrics }: {
         {metrics.map(([name, value]) => (
           <div key={name} className="flex flex-col-reverse">
             <dt className="text-xs text-[var(--ib-text-muted)]">{name}</dt>
-            <dd className="font-mono text-xl font-semibold text-[var(--ib-text-strong)]">{value}</dd>
+            <dd className="ib-figure text-2xl">{value}</dd>
           </div>
         ))}
       </dl>

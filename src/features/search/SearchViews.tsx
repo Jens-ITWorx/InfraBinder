@@ -1,5 +1,5 @@
 import type { SavedView, Tag, Workspace } from '../../types'
-import type { InfraData } from '../../types/dataContracts'
+import type { InfraData, LocalFirstData } from '../../types/dataContracts'
 import type { SearchResult } from '../../lib/workspaceTypes'
 import type { AdvancedSearchResult } from '../../lib/product'
 import { PageHeader } from '../../components/panels/PageHeader'
@@ -8,7 +8,11 @@ import { SearchResultsPanel } from './SearchResultsPanel'
 import { useSearchViewState } from './useSearchViewState'
 export { ArchiveCenterView } from './ArchiveCenterView'
 
-export function SearchView({
+export function SearchView(props: Parameters<typeof WorkspaceSearch>[0]) {
+  return <WorkspaceSearch key={props.workspace.id} {...props} />
+}
+
+function WorkspaceSearch({
   workspace,
   data,
   tags,
@@ -67,7 +71,13 @@ export function SearchView({
         onArchiveView={onArchiveView}
         onRecentSearch={(item) => { search.setQuery(item); search.rememberSearch(item) }}
       />
-      <SearchResultsPanel results={search.results} query={search.query} workspaceName={workspace.name} onOpenResult={onOpenResult} />
+      {Object.keys(search.extras).length > 0 && (
+        <div className="mt-3 flex flex-wrap items-center gap-2 text-sm text-slate-600">
+          The saved view also filters on {Object.values(search.extras).flat().map((value) => (tags.find((tag) => tag.id === value)?.name ?? value).replaceAll('_', ' ')).join(', ')}.
+          <button type="button" className="ib-secondary-button" onClick={search.clearExtras}>Clear</button>
+        </div>
+      )}
+      <SearchResultsPanel data={data as LocalFirstData} results={search.results} query={search.query} hasCriteria={search.hasCriteria} workspaceName={workspace.name} onOpenResult={onOpenResult} />
     </section>
   )
 }

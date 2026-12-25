@@ -1,5 +1,8 @@
-import { describe, expect, it } from 'vitest'
-import { buildAppPath, parseAppRoute, parseObjectFocus } from './routes'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createFakeLocalStorage } from '../lib/testing/fakeBrowserStorage'
+import { buildAppPath, parseAppRoute, parseObjectFocus, rememberWorkspace } from './routes'
+
+afterEach(() => vi.unstubAllGlobals())
 
 describe('application routes', () => {
   it('round-trips workspace modules', () => {
@@ -10,7 +13,15 @@ describe('application routes', () => {
 
   it('keeps global views outside workspace routes', () => {
     expect(buildAppPath('ws-acme', 'settings')).toBe('/settings')
-    expect(parseAppRoute('/settings')).toEqual({ workspaceId: 'ws-acme', view: 'settings' })
+    expect(parseAppRoute('/settings')).toEqual({ workspaceId: '', view: 'settings' })
+  })
+
+  it('opens global views with the workspace that was used last', () => {
+    vi.stubGlobal('localStorage', createFakeLocalStorage().storage)
+    rememberWorkspace('ws-customer')
+    expect(parseAppRoute('/settings')).toEqual({ workspaceId: 'ws-customer', view: 'settings' })
+    expect(parseAppRoute('/')).toEqual({ workspaceId: 'ws-customer', view: 'workspaces' })
+    expect(parseAppRoute('/w/ws-nova/network').workspaceId).toBe('ws-nova')
   })
 
   it('falls back safely for unknown routes', () => {

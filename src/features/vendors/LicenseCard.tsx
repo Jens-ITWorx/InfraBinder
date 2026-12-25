@@ -59,6 +59,7 @@ export function LicenseCard({
       <Section title="Scope">
         {[...license.assignedUserIds.map((id) => data.users.find((user) => user.id === id)?.displayName ?? id), ...license.linkedAssetIds.map((id) => data.assets.find((asset) => asset.id === id)?.name ?? id), ...license.linkedServiceIds.map((id) => data.services.find((service) => service.id === id)?.name ?? id)].map((item) => <Badge key={item} tone="indigo">{item}</Badge>)}
       </Section>
+      <Section title="Notes"><p className="whitespace-pre-line text-sm leading-6 text-slate-700">{[license.notes, license.costNotes].filter(Boolean).join('\n') || 'No notes documented.'}</p></Section>
       <AttachmentSection workspace={workspace} data={data} linkedObjectType="license" linkedObjectId={license.id} handlers={attachmentHandlers} />
       <ActivityCard events={entityActivity(data, license.id)} />
       <CardActions onReviewed={() => lifecycle.onMarkReviewed(license)} onNeedsReview={() => lifecycle.onMarkNeedsReview(license)} onEdit={() => onEdit(license)} onArchive={() => onArchive(license)} onDelete={() => onDelete(license)} />

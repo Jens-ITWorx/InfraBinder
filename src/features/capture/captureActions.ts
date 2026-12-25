@@ -23,15 +23,7 @@ export function buildCaptureActions({
     }, status)
   }
 
-  const { addCaptureNote } = buildCaptureCreateActions({
-    state,
-    activeWorkspace,
-    persistWithAudit,
-    persistWithAudits,
-    setEditor,
-    setCaptureConversion,
-    setTransientStatus,
-  })
+  const { addCaptureNote } = buildCaptureCreateActions({ state, activeWorkspace, persistWithAudits })
 
   const statusActions = buildCaptureStatusActions({ updateCapture })
   const bulkActions = buildCaptureBulkActions({

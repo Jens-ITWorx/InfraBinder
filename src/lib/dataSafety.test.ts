@@ -54,6 +54,27 @@ describe('data safety', () => {
     expect(status.backup.changesSinceBackup).toBe(26)
   })
 
+  const exported = (summary: string) => [{
+    id: 'audit-export', workspaceId: 'ws-acme', entityType: 'Workspace', entityId: 'ws-acme', action: 'export' as const,
+    timestamp: '2026-06-26T00:00:00.000Z', actor: 'local user', summary,
+  }]
+
+  it('does not take a report or the export of one workspace for a full backup', () => {
+    for (const summary of ['Asset Lifecycle Report generated from Settings: lifecycle.md', 'Workspace JSON export generated from Settings: acme.json']) {
+      const status = buildDataSafetyStatus({ ...createSeedData(), auditEvents: exported(summary) }, normalizeAppSettings(), '2026-06-27T00:00:00.000Z')
+      expect(status.backup.status, summary).toBe('critical')
+    }
+  })
+
+  it('accepts an export of all workspaces, or of the only workspace', () => {
+    const seed = createSeedData()
+    const all = buildDataSafetyStatus({ ...seed, auditEvents: exported('All-workspaces JSON export generated') }, normalizeAppSettings(), '2026-06-27T00:00:00.000Z')
+    const only = buildDataSafetyStatus({ ...seed, workspaces: seed.workspaces.slice(0, 1), auditEvents: exported('Workspace JSON export generated: acme.json') }, normalizeAppSettings(), '2026-06-27T00:00:00.000Z')
+
+    expect(all.backup.status).toBe('ok')
+    expect(only.backup.status).toBe('ok')
+  })
+
   it('counts core local-first object groups', () => {
     const counts = countDataSafetyObjects({
       ...createSeedData(),

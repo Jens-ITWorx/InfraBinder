@@ -1,6 +1,11 @@
 export const safeFilename = (value: string) =>
   value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
 
+/** For the click on a file input. Without it, choosing the same file again (corrected meanwhile) does nothing. */
+export const allowSameFileAgain = (event: { currentTarget: { value: string } }) => {
+  event.currentTarget.value = ''
+}
+
 export const downloadTextFile = (filename: string, content: string, type = 'text/plain;charset=utf-8') => {
   const blob = new Blob([content], { type })
   downloadBlobFile(filename, blob)

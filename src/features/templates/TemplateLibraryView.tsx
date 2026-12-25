@@ -3,6 +3,7 @@ import type { Template, TemplateType, Workspace } from '../../types'
 import {
   buildCustomTemplate,
   filterTemplates,
+  validateTemplateDraft,
 } from '../../lib/templates'
 import { CreateTemplateDialog, ImportTemplatesDialog, TemplatePreviewDialog, WorkspaceStarterDialog, type TemplateDraft } from './TemplateDialogs'
 import { TemplateLibraryGrid } from './TemplateLibraryGrid'
@@ -15,6 +16,7 @@ export function TemplateLibraryView({
   onArchiveTemplate,
   onDuplicateTemplate,
   onUseTemplate,
+  onOpenTemplate,
   onCreateWorkspaceFromTemplate,
   onImportTemplates,
 }: {
@@ -24,6 +26,7 @@ export function TemplateLibraryView({
   onArchiveTemplate: (template: Template) => void
   onDuplicateTemplate: (template: Template) => void
   onUseTemplate: (template: Template) => void
+  onOpenTemplate: (template: Template) => void
   onCreateWorkspaceFromTemplate: (template: Template, workspaceName: string) => void
   onImportTemplates: (payload: unknown) => void
 }) {
@@ -33,6 +36,7 @@ export function TemplateLibraryView({
   const [starter, setStarter] = useState<Template | null>(null)
   const [starterName, setStarterName] = useState('')
   const [showCreate, setShowCreate] = useState(false)
+  const [createError, setCreateError] = useState('')
   const [showImport, setShowImport] = useState(false)
   const [importText, setImportText] = useState('')
   const [importError, setImportError] = useState('')
@@ -49,7 +53,16 @@ export function TemplateLibraryView({
   const customCount = templates.filter((template) => !template.isBuiltIn && !template.archivedAt).length
 
   const saveDraft = () => {
-    const template = buildCustomTemplate(draft)
+    let template: Template
+    try {
+      template = buildCustomTemplate(draft)
+    } catch (error) {
+      setCreateError(error instanceof Error ? error.message : 'This template could not be read.')
+      return
+    }
+    const [problem] = validateTemplateDraft(template).errors
+    setCreateError(problem ?? '')
+    if (problem) return
     onSaveTemplate(template)
     setShowCreate(false)
     setDraft({ templateType: 'procedure', name: '', description: '', category: 'Custom Procedure', tags: 'custom, procedure', body: '' })
@@ -86,11 +99,12 @@ export function TemplateLibraryView({
         onDuplicate={onDuplicateTemplate}
         onArchive={onArchiveTemplate}
         onUseTemplate={onUseTemplate}
+        onOpenTemplate={onOpenTemplate}
         onCreateWorkspaceFromStarter={(starterTemplate) => { setStarter(starterTemplate); setStarterName(`${starterTemplate.name.replace(/ Workspace| Starter/g, '')} Workspace`) }}
       />
 
       {showCreate && (
-        <CreateTemplateDialog draft={draft} onDraftChange={setDraft} onCancel={() => setShowCreate(false)} onSave={saveDraft} />
+        <CreateTemplateDialog draft={draft} error={createError} onDraftChange={setDraft} onCancel={() => setShowCreate(false)} onSave={saveDraft} />
       )}
 
       {showImport && (

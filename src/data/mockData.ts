@@ -312,6 +312,7 @@ export const initialNetworkObjects: NetworkObject[] = [
     status: 'active',
     portLabel: 'PP-24',
     parentNetworkObjectId: 'net-acme-pp-wh01',
+    connectedNetworkObjectId: 'net-acme-swmag01-p24',
     linkedAssetIds: ['ast-acme-ap02'],
     linkedServiceIds: ['srv-acme-wifi'],
     linkedLocationIds: ['loc-acme-wh-zonec'],
@@ -523,6 +524,7 @@ export const initialAssets: Asset[] = [
   {
     id: 'ast-acme-lpmag02',
     workspaceId: 'ws-acme',
+    tagIds: ['tag-acme-printer'],
     siteId: 'site-acme-wh',
     locationId: 'loc-acme-wh-zoneb',
     name: 'LP-MAG-02',
@@ -586,6 +588,7 @@ export const initialAssets: Asset[] = [
   {
     id: 'ast-acme-fw01',
     workspaceId: 'ws-acme',
+    tagIds: ['tag-acme-critical'],
     siteId: 'site-acme-hq',
     locationId: 'loc-acme-hq-server',
     name: 'FW-ACME-01',
@@ -607,6 +610,7 @@ export const initialAssets: Asset[] = [
   {
     id: 'ast-acme-nas01',
     workspaceId: 'ws-acme',
+    tagIds: ['tag-acme-critical'],
     siteId: 'site-acme-hq',
     locationId: 'loc-acme-hq-server',
     name: 'NAS-ACME-01',
@@ -846,6 +850,7 @@ export const initialServices: Service[] = [
   {
     id: 'srv-acme-print',
     workspaceId: 'ws-acme',
+    tagIds: ['tag-acme-printer'],
     name: 'Printing',
     purpose: 'Print pick sheets, packing notes, and shipping labels for warehouse dispatch operations.',
     criticality: 'high',
@@ -899,6 +904,7 @@ export const initialServices: Service[] = [
   {
     id: 'srv-acme-files',
     workspaceId: 'ws-acme',
+    tagIds: ['tag-acme-critical'],
     name: 'File Shares',
     purpose: 'Network folders (SMB) for shared administrative, logistics, and dispatch spreadsheets.',
     criticality: 'medium',
@@ -946,6 +952,7 @@ export const initialServices: Service[] = [
   {
     id: 'srv-nova-vpn',
     workspaceId: 'ws-nova',
+    tagIds: ['tag-nova-remote-work'],
     name: 'VPN',
     purpose: 'Remote access to local Synology NAS for home workers.',
     criticality: 'high',

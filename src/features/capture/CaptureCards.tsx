@@ -3,7 +3,6 @@ import type { CaptureNote, CaptureStatus } from '../../types'
 import type { LocalFirstData } from '../../types/dataContracts'
 import type { AttachmentHandlers } from '../../types/viewContracts'
 import { buildCaptureSuggestions } from '../../lib/capture'
-import { Badge } from '../../components/panels/StatusBadge'
 import { captureLinkOptions, captureObjectName } from './captureHelpers'
 import {
   CaptureCardHeader,
@@ -21,6 +20,7 @@ type CaptureCardProps = {
   data: LocalFirstData
   workspaceId: string
   selected: boolean
+  focused: boolean
   onToggleSelected: (id: string) => void
   onLinkObject: (note: CaptureNote, objectId: string) => void
   onConvertKnownIssue: (note: CaptureNote) => void
@@ -43,6 +43,7 @@ export function CaptureCard({
   data,
   workspaceId,
   selected,
+  focused,
   onToggleSelected,
   onLinkObject,
   onConvertKnownIssue,
@@ -70,7 +71,7 @@ export function CaptureCard({
   const hasNetworkObject = note.linkedObjectIds.some((id) => data.networkObjects.some((networkObject) => networkObject.id === id && networkObject.workspaceId === workspaceId))
   const refinementAvailability = { hasAsset, hasService, hasLocation, hasVendor, hasNetworkObject }
   return (
-    <article className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+    <article id={`capture-${note.id}`} className={`rounded-lg border ${focused ? 'border-indigo-300' : 'border-slate-200'} bg-white p-4 shadow-sm sm:p-5`}>
       <CaptureCardHeader note={note} selected={selected} onToggleSelected={onToggleSelected} />
       <CaptureRawNote note={note} />
       <CaptureSuggestionPanel reason={suggestions.reason} suggestedTarget={note.suggestedTargetType ?? suggestions.suggestedTargetType ?? 'general note'} />
@@ -87,14 +88,10 @@ export function CaptureCard({
 
 export function CaptureMetricCard({ label, count, description, tone, active = false, onClick }: { label: string; count: number; description: string; tone: 'amber' | 'slate'; active?: boolean; onClick?: () => void }) {
   return (
-    <button type="button" className={`min-w-[12rem] shrink-0 snap-start rounded-lg border p-3 text-left shadow-sm sm:p-4 md:min-w-0 md:shrink ${active ? 'border-indigo-200 bg-indigo-50' : 'border-slate-200 bg-white hover:bg-slate-50'}`} onClick={onClick}>
-      <div className="flex items-center justify-between gap-3">
-        <div>
-          <div className="text-sm font-semibold text-slate-950">{label}</div>
-          <p className="mt-1 text-xs leading-5 text-slate-600">{description}</p>
-        </div>
-        <Badge tone={tone}>{count}</Badge>
-      </div>
+    // One segment of the status strip: a filter with its count; the explanation is the tooltip.
+    <button type="button" className="ib-strip-filter" data-tone={tone === 'amber' && count ? 'warning' : undefined} aria-pressed={active} title={description} onClick={onClick}>
+      <span className="ib-strip-filter-label">{label}</span>
+      <span className="ib-strip-filter-count">{count}</span>
     </button>
   )
 }

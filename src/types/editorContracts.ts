@@ -31,4 +31,4 @@ export type EditorState =
   | { type: 'networkObject'; mode: 'create' | 'edit'; item?: NetworkObject }
   | { type: 'ipAddressRecord'; mode: 'create' | 'edit'; item?: IpAddressRecord }
   | { type: 'rack'; mode: 'create' | 'edit'; item?: Rack }
-  | { type: 'rackUnit'; mode: 'create' | 'edit'; item?: RackUnit }
+  | { type: 'rackUnit'; mode: 'create' | 'edit'; item?: RackUnit; rackId?: string }

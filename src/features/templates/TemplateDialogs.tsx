@@ -12,11 +12,13 @@ export type { TemplateDraft } from './templateDialogTypes'
 
 export function CreateTemplateDialog({
   draft,
+  error,
   onDraftChange,
   onCancel,
   onSave,
 }: {
   draft: TemplateDraft
+  error: string
   onDraftChange: (draft: TemplateDraft) => void
   onCancel: () => void
   onSave: () => void
@@ -25,6 +27,7 @@ export function CreateTemplateDialog({
     <ModalShell title="Create custom template" onClose={onCancel}>
       <TemplateDraftFields draft={draft} onDraftChange={onDraftChange} />
       <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Do not add customer names, workspace IDs, passwords, tokens or API keys to templates.</div>
+      {error && <div role="alert" className="mt-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-medium text-rose-700">{error}</div>}
       <TemplateDialogActions confirmLabel="Save template" confirmTestId="save-template" onCancel={onCancel} onConfirm={onSave} />
     </ModalShell>
   )
@@ -59,9 +62,9 @@ export function TemplatePreviewDialog({ template, onClose }: { template: Templat
         <InfoTile label="Type" value={templateTabs.find((tab) => tab.type === template.templateType)?.label ?? template.templateType} />
         <InfoTile label="Scope" value="Global template - No customer data" />
       </div>
-      <pre className="mt-4 max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-slate-200 bg-slate-950 p-4 text-xs leading-5 text-slate-100">{JSON.stringify(template.content, null, 2)}</pre>
+      <pre className="mt-4 max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-slate-200 bg-black p-4 text-xs leading-5 text-slate-800">{JSON.stringify(template.content, null, 2)}</pre>
       <div className="mt-5 flex justify-end">
-        <button className="rounded-lg bg-slate-950 px-3 py-2 text-sm font-medium text-white" onClick={onClose}>Close preview</button>
+        <button className="rounded-lg bg-black px-3 py-2 text-sm font-medium text-slate-800" onClick={onClose}>Close preview</button>
       </div>
     </ModalShell>
   )
@@ -87,7 +90,8 @@ export function WorkspaceStarterDialog({
         <input data-testid="starter-workspace-name" value={starterName} onChange={(event) => onStarterNameChange(event.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
       </Field>
       <WorkspaceStarterPreview starter={starter} />
-      <TemplateDialogActions confirmLabel="Create workspace" confirmTestId="confirm-create-workspace-from-starter" onCancel={onCancel} onConfirm={onConfirm} />
+      {!starterName.trim() && <p role="status" className="mt-3 text-sm text-slate-600">Give the workspace a name to create it.</p>}
+      <TemplateDialogActions confirmLabel="Create workspace" confirmTestId="confirm-create-workspace-from-starter" confirmDisabled={!starterName.trim()} onCancel={onCancel} onConfirm={onConfirm} />
     </ModalShell>
   )
 }

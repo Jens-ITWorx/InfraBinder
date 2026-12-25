@@ -1,5 +1,6 @@
 import { Database, Download } from 'lucide-react'
 import { SettingsSection } from './SettingsPrimitives'
+import { allowSameFileAgain } from '../../lib/browserFiles'
 
 export function EncryptedBackupsPanel({
   encryptedPassphrase,
@@ -47,7 +48,7 @@ export function EncryptedBackupsPanel({
       <div className="mt-5 rounded-lg border border-slate-200 bg-slate-50 p-3">
         <div className="text-sm font-semibold text-slate-900">Import encrypted backup</div>
         <p className="mt-1 text-xs leading-5 text-slate-600">Decrypt locally, then review the normal import preview before merge, single-workspace import or replace.</p>
-        <input className="mt-3 block w-full text-xs text-slate-600 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-900 file:px-3 file:py-2 file:text-xs file:font-medium file:text-white" type="file" accept="application/json,.json,.enc" onChange={(event) => onLoadEncryptedImportFile(event.target.files?.[0])} />
+        <input className="mt-3 block w-full text-xs text-slate-600 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-900 file:px-3 file:py-2 file:text-xs file:font-medium file:text-white" type="file" onClick={allowSameFileAgain} accept="application/json,.json,.enc" onChange={(event) => onLoadEncryptedImportFile(event.target.files?.[0])} />
         <textarea className="input mt-3 min-h-24 font-mono text-xs" value={encryptedImportText} onChange={(event) => onEncryptedImportTextChange(event.target.value)} placeholder="{ &quot;meta&quot;: { &quot;encrypted&quot;: true }, &quot;ciphertext&quot;: ... }" />
         <input className="input mt-3" type="password" autoComplete="current-password" value={encryptedImportPassphrase} onChange={(event) => onEncryptedImportPassphraseChange(event.target.value)} placeholder="Encrypted backup passphrase" />
         <button data-testid="preview-encrypted-import" className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium hover:bg-slate-50 disabled:opacity-40" disabled={!encryptedImportText.trim() || !encryptedImportPassphrase} onClick={onPrepareEncryptedImport}><Database size={15} /> Decrypt and preview import</button>

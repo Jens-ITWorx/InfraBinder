@@ -11,7 +11,7 @@ import type { buildSettingsReportActions } from './settingsReportActions'
 import type { buildSettingsAttachmentActions } from './settingsAttachmentActions'
 import type { buildSettingsExportActions } from './settingsExportActions'
 
-export type PendingImport = { payload: unknown; preview: ImportPreview; mode: ImportPlan['mode']; workspaceId?: string; report?: ImportReport }
+export type PendingImport = { payload: unknown; preview: ImportPreview; mode: ImportPlan['mode']; workspaceId?: string; report?: ImportReport; error?: string }
 
 export type StorageEstimate = { usage?: number; quota?: number } | null
 

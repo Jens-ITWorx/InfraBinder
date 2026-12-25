@@ -10,8 +10,8 @@ export function DocumentPreview({ markdown, fallback }: { markdown: string; fall
   const documentType = blocks.find((line) => line.startsWith('Document type:'))?.replace('Document type:', '').trim()
   const generatedAt = blocks.find((line) => line.startsWith('Generated at:'))?.replace('Generated at:', '').trim()
   return (
-    <article className="min-h-[700px] overflow-hidden rounded-lg border border-[#dedce8] bg-white shadow-[0_1px_2px_rgba(26,27,34,0.04)]">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#dedce8] bg-[#f8f6fc] px-4 py-3 sm:px-5">
+    <article className="min-h-[700px] overflow-hidden rounded-lg border border-slate-200 bg-white">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50 px-4 py-3 sm:px-5">
         <div className="min-w-0">
           <div className="ib-kicker">Live Markdown preview</div>
           <div className="mt-1 truncate font-semibold text-slate-950">{title}</div>
@@ -43,7 +43,7 @@ export function DocumentPreview({ markdown, fallback }: { markdown: string; fall
 
 export function MetaPill({ label, value }: { label: string; value: string }) {
   return (
-    <div className="min-w-0 rounded-md border border-[#dedce8] bg-[#f8f6fc] px-3 py-2">
+    <div className="min-w-0 rounded-md border border-slate-200 bg-slate-50 px-3 py-2">
       <div className="ib-kicker">{label}</div>
       <div className="mt-1 break-words font-mono text-xs leading-5 text-slate-800" title={value}>{value}</div>
     </div>
@@ -91,7 +91,7 @@ export function DocumentVersionHistory({
 
 export function MiniMetric({ label, value }: { label: string; value: number }) {
   return (
-    <div className="rounded-md border border-[#dedce8] bg-white p-3">
+    <div className="rounded-md border border-slate-200 bg-white p-3">
       <div className="ib-kicker">{label}</div>
       <div className="mt-1 text-lg font-semibold text-slate-950">{value}</div>
     </div>
@@ -100,7 +100,7 @@ export function MiniMetric({ label, value }: { label: string; value: number }) {
 
 export function SeverityCard({ label, count, description }: { label: string; count: number; description: string; tone: 'red' | 'amber' | 'slate' }) {
   return (
-    <div className="rounded-lg border border-[#dedce8] bg-white p-4 shadow-[0_1px_2px_rgba(26,27,34,0.04)]">
+    <div className="rounded-lg border border-slate-200 bg-white p-4">
       <div className="ib-kicker">{label}</div>
       <div className="mt-2 text-2xl font-semibold text-slate-950">{count}</div>
       <p className="mt-1 text-sm leading-6 text-slate-600">{description}</p>

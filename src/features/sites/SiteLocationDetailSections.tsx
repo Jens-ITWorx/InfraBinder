@@ -38,15 +38,15 @@ function BadgeListSection<T extends { id: string }>({
 }
 
 export function LocationsSection({ locations }: { locations: Array<{ id: string; name: string }> }) {
-  return <BadgeListSection title="Locations" items={locations} emptyText="No locations linked" tone="blue" renderLabel={(location) => location.name} />
+  return <BadgeListSection title="Locations" items={locations} emptyText="No locations linked" tone="place" renderLabel={(location) => location.name} />
 }
 
 export function LinkedAssetsSection({ assets }: { assets: Asset[] }) {
-  return <BadgeListSection title="Linked assets" items={assets} emptyText="No assets linked" tone="blue" renderLabel={(asset) => asset.name} />
+  return <BadgeListSection title="Linked assets" items={assets} emptyText="No assets linked" tone="asset" renderLabel={(asset) => asset.name} />
 }
 
 export function LinkedServicesSection({ services }: { services: Service[] }) {
-  return <BadgeListSection title="Linked services" items={services} emptyText="No services linked" tone="indigo" renderLabel={(service) => service.name} />
+  return <BadgeListSection title="Linked services" items={services} emptyText="No services linked" tone="service" renderLabel={(service) => service.name} />
 }
 
 export function KnownIssuesSection({ issues }: { issues: KnownIssue[] }) {
@@ -54,7 +54,7 @@ export function KnownIssuesSection({ issues }: { issues: KnownIssue[] }) {
 }
 
 export function ProceduresSection({ procedures }: { procedures: Procedure[] }) {
-  return <BadgeListSection title="Procedures" items={procedures} emptyText="No procedures linked" tone="indigo" renderLabel={(procedure) => procedure.title} />
+  return <BadgeListSection title="Procedures" items={procedures} emptyText="No procedures linked" tone="knowledge" renderLabel={(procedure) => procedure.title} />
 }
 
 export function NetworkObjectsSection({ networkObjects }: { networkObjects: NetworkObject[] }) {

@@ -108,6 +108,16 @@ describe('product consolidation helpers', () => {
     expect(item.reviewIntervalDays).toBe(45)
   })
 
+  it('keeps the interval of each record in a bulk review', () => {
+    const data = createSeedData()
+    const [first, second] = data.assets
+    const yearly = { ...data, assets: data.assets.map((item) => item.id === first.id ? { ...item, reviewIntervalDays: 365 } : { ...item, reviewIntervalDays: undefined }) }
+    const reviewed = bulkMarkReviewedItems(yearly, 'assets', [first.id, second.id], '2026-06-26T12:00:00.000Z')
+
+    expect(reviewed.assets.find((item) => item.id === first.id)!.reviewIntervalDays).toBe(365)
+    expect(reviewed.assets.find((item) => item.id === second.id)!.reviewIntervalDays).toBe(90)
+  })
+
   it('summarizes backup health from settings metadata', () => {
     expect(buildBackupHealth(normalizeAppSettings(), '2026-06-26T00:00:00.000Z').status).toBe('no_backup')
     expect(buildBackupHealth(normalizeAppSettings({ lastBackupAt: '2026-04-01T00:00:00.000Z' }), '2026-06-26T00:00:00.000Z').status).toBe('overdue')

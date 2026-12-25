@@ -36,7 +36,7 @@ describe('capture inbox helpers', () => {
     expect(result.value.linkedObjectIds).toEqual(['ast-acme-lpmag02'])
 
     expect(validateCaptureDraft({ rawText: '' }, data, 'ws-acme').errors.rawText).toMatch(/required/i)
-    expect(validateCaptureDraft({ rawText: 'Contains API token abc123' }, data, 'ws-acme').errors.rawText).toMatch(/secret/i)
+    expect(validateCaptureDraft({ rawText: 'Contains API token abc123def' }, data, 'ws-acme').errors.rawText).toMatch(/secret/i)
   })
 
   it('keeps capture filtering workspace-scoped', () => {
@@ -76,6 +76,23 @@ describe('capture inbox helpers', () => {
     expect(novaSuggestions.linkedObjectIds).not.toContain('net-acme-vlan40')
   })
 
+  it('links a port only when the text tells which device it is on', () => {
+    const seed = createSeedData()
+    const port = seed.networkObjects.find((item) => item.id === 'net-acme-swmag01-p24')!
+    const named = (id: string, parentNetworkObjectId: string, label: string) => ({ ...port, id, parentNetworkObjectId, name: label, portLabel: label })
+    const data = { ...seed, networkObjects: [...seed.networkObjects,
+      { ...seed.networkObjects.find((item) => item.id === port.parentNetworkObjectId)!, id: 'net-sw2', name: 'SW-MAG-02' },
+      named('p1', port.parentNetworkObjectId!, 'Gi1/0/9'), named('p2', 'net-sw2', 'Gi1/0/9'), named('p3', 'net-sw2', 'Te1/1-A.2')] }
+    const links = (text: string) => buildCaptureSuggestions(data, 'ws-acme', text).linkedObjectIds.filter((id) => ['p1', 'p2', 'p3'].includes(id))
+
+    expect(links('Gi1/0/9 is down')).toEqual([])
+    expect(links('port Gi1/0/9 is down')).toEqual([])
+    expect(links('SW-MAG-02 port Gi1/0/9 is down')).toEqual(['p2'])
+    expect(links('SW-MAG-02: Gi1/0/9 is down')).toEqual(['p2'])
+    expect(links('Check port Te1/1-A.2.')).toEqual(['p3'])
+    expect(links('SW-MAG-01 port Te1/1-A.2')).toEqual([])
+  })
+
   it('builds structured known issue and procedure drafts from a capture', () => {
     const note: CaptureNote = {
       id: 'cap-test',
@@ -94,7 +111,7 @@ describe('capture inbox helpers', () => {
     expect(issueDraft.symptoms).toContain('LP-MAG-02 queue hangs')
     expect(issueDraft.linkedObjectIds).toEqual(['ast-acme-lpmag02'])
 
-    const procedureDraft = buildProcedureDraftFromCapture(note, '2026-06-26T09:00:00.000Z')
+    const procedureDraft = buildProcedureDraftFromCapture(createSeedData(), note, '2026-06-26T09:00:00.000Z')
     expect(procedureDraft.title).toBe('Printer queue hangs')
     expect(procedureDraft.steps).toEqual(['Review capture note: LP-MAG-02 queue hangs after power loss. Clear spooler and power-cycle printer.'])
   })
@@ -397,7 +414,7 @@ describe('capture inbox helpers', () => {
       }],
     })
     const note = data.captureNotes[0]
-    const procedure = { ...buildProcedureDraftFromCapture(note, '2026-06-26T09:00:00.000Z'), id: 'proc-converted' }
+    const procedure = { ...buildProcedureDraftFromCapture(createSeedData(), note, '2026-06-26T09:00:00.000Z'), id: 'proc-converted' }
     const result = applyConvertedCapture(data, { captureId: note.id, target: 'procedure' }, {
       ...data,
       procedures: [procedure, ...data.procedures],

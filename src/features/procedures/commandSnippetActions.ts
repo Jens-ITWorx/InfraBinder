@@ -4,6 +4,7 @@ import type { AuditEventInput } from '../../lib/lifecycle'
 import type { LocalFirstData } from '../../types/dataContracts'
 import { buildCommandSnippetMarkdown, normalizeCommandSnippet, validateCommandSnippetDraft } from '../../lib/commandSnippets'
 import { downloadTextFile, safeFilename } from '../../lib/browserFiles'
+import { newRecordId } from '../../lib/recordIds'
 
 type CommandSnippetActionOptions = {
   state: LocalFirstData
@@ -24,7 +25,7 @@ export function buildCommandSnippetActions({ state, persistWithAudit, requestCon
     const snippet = normalizeCommandSnippet({
       ...existing,
       ...validation.value,
-      id: draft.id ?? `cmd-${Date.now()}`,
+      id: draft.id ?? newRecordId('cmd', workspaceId),
       workspaceId,
       title: validation.value.title?.trim() ?? '',
       command: validation.value.command?.trim() ?? '',

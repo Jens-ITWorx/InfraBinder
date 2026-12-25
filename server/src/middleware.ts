@@ -1,4 +1,4 @@
-import type { NextFunction, Request, Response } from 'express'
+import type { NextFunction, Request, RequestHandler, Response } from 'express'
 import { canAccessHomelab, config } from './config.ts'
 import { verifySession, type Identity } from './auth/session.ts'
 import { authenticateApiKey, type ApiKeyScope } from './data/store.ts'
@@ -13,14 +13,22 @@ declare global {
   }
 }
 
-export async function attachIdentity(req: Request, _res: Response, next: NextFunction): Promise<void> {
+/** Express 4 ignores rejected promises. Without this a failing handler ends the whole process. */
+export function asyncHandler(handler: (req: Request, res: Response) => Promise<unknown>): RequestHandler {
+  return (req, res, next) => { handler(req, res).catch(next) }
+}
+
+export function attachIdentity(req: Request, _res: Response, next: NextFunction): void {
+  identify(req).then(() => next(), next)
+}
+
+async function identify(req: Request): Promise<void> {
   const token = req.cookies?.[config.session.cookieName]
   req.identity = (await verifySession(token)) ?? undefined
   const authorization = req.header('authorization')
   if (!req.identity && authorization?.startsWith('Bearer ')) {
     req.apiAccess = authenticateApiKey(authorization.slice(7).trim()) ?? undefined
   }
-  next()
 }
 
 export function requireHomelabOrApiKey(req: Request, res: Response, next: NextFunction): void {

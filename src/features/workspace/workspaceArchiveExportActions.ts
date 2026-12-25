@@ -1,4 +1,5 @@
 import type { EntityCollection } from '../../types/dataContracts'
+import { isFullBackup } from '../../lib/dataSafety'
 import { restoreArchivedItem, type ArchivedItemSummary } from '../../lib/product'
 import type { WorkspaceActionOptions } from './workspaceActionTypes'
 
@@ -10,8 +11,8 @@ export function buildWorkspaceArchiveExportActions({
 }: WorkspaceActionOptions) {
   const logExportEvent = (summary: string, workspaceId = activeWorkspace.id) => {
     // Reports and previews are exports, but they cannot restore workspace data.
-    // Only mark recovery-capable JSON/encrypted backups as a successful backup.
-    if (isPortableBackupSummary(summary)) patchSettings({ lastBackupAt: new Date().toISOString() })
+    // Only a backup of the whole store counts as one.
+    if (isFullBackup(summary, state.workspaces.length)) patchSettings({ lastBackupAt: new Date().toISOString() })
     persistWithAudit(state, {
       workspaceId,
       entityType: 'Workspace',
@@ -36,8 +37,4 @@ export function buildWorkspaceArchiveExportActions({
     logExportEvent,
     restoreArchived,
   }
-}
-
-export function isPortableBackupSummary(summary: string) {
-  return /(?:workspace json export|all-workspaces json export|encrypted all-workspaces backup|json backup)/i.test(summary)
 }

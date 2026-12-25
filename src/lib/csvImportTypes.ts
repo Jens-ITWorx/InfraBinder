@@ -1,4 +1,4 @@
-export type CsvImportType = 'sites' | 'assets' | 'users' | 'services' | 'vendors'
+export type CsvImportType = 'sites' | 'locations' | 'assets' | 'users' | 'services' | 'vendors'
 export type CsvImportProfile =
   | 'generic'
   | 'snipe_it_assets'

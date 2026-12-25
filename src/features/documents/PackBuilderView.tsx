@@ -11,6 +11,8 @@ type PackBuilderViewProps = {
   workspace: Workspace
   data: LocalFirstData
   templates: Template[]
+  /** The pack template to start with when the builder is opened from the template library. */
+  initialTemplateId?: string
   onExport: (summary: string) => void
   onSavePackRecord: (pack: ReturnType<typeof buildDocumentationPack>, options: Parameters<typeof createPackExportRecord>[2], title: string, templateId?: string) => void
 }
@@ -19,6 +21,7 @@ export function PackBuilderView({
   workspace,
   data,
   templates,
+  initialTemplateId,
   onExport,
   onSavePackRecord,
 }: PackBuilderViewProps) {
@@ -26,6 +29,7 @@ export function PackBuilderView({
     workspace,
     data,
     templates,
+    initialTemplateId,
     onExport,
     onSavePackRecord,
   })

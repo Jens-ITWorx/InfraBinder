@@ -2,15 +2,19 @@ import { useState } from 'react'
 import type { CaptureNote, CaptureStatus, Workspace } from '../../types'
 import type { LocalFirstData } from '../../types/dataContracts'
 import { buildCaptureTriageBoard, isActiveCaptureStatus } from '../../lib/capture'
+import type { ObjectFocus } from '../../lib/objectFocus'
+import { useObjectFocus } from '../shared/useObjectFocus'
 
 export function useCaptureInboxState({
   workspace,
   data,
   notes,
+  objectFocus,
 }: {
   workspace: Workspace
   data: LocalFirstData
   notes: CaptureNote[]
+  objectFocus?: ObjectFocus
 }) {
   const [draft, setDraft] = useState('')
   const [statusFilter, setStatusFilter] = useState<CaptureStatus | 'active' | 'all'>('active')
@@ -19,6 +23,12 @@ export function useCaptureInboxState({
   const [bulkPanelOpen, setBulkPanelOpen] = useState(false)
   const [bulkTagId, setBulkTagId] = useState('')
   const [bulkObjectId, setBulkObjectId] = useState('')
+  useObjectFocus(objectFocus, notes, (id) => {
+    // A processed capture is hidden by the default filter, and then there is nothing to scroll to.
+    setStatusFilter(notes.some((note) => note.id === id && isActiveCaptureStatus(note.status)) ? 'active' : 'all')
+    setTypeFilter('all')
+    requestAnimationFrame(() => document.getElementById(`capture-${id}`)?.scrollIntoView({ block: 'center' }))
+  })
   const board = buildCaptureTriageBoard(notes, workspace.id)
   const filtered = notes.filter((note) =>
     (statusFilter === 'all' || (statusFilter === 'active' ? isActiveCaptureStatus(note.status) : note.status === statusFilter))

@@ -3,12 +3,12 @@ import { isActiveCaptureStatus } from './capture'
 import { buildReviewIssues, markReviewed, type ReviewableEntity } from './lifecycle'
 import { buildNetworkMissingInformation } from './networkReports'
 import type { EntityCollection, LocalFirstData } from '../types/dataContracts'
-import { type AppSettings } from './settings'
+import type { AppSettings } from './settings'
 import { buildRenewalItems } from './vendors'
 import { buildMissingInformation } from './workspaceMissingInformation'
-import { searchWorkspace } from './workspaceSearch'
+import { listWorkspaceRecords, searchWorkspace } from './workspaceSearch'
 import type { SearchResult } from './workspaceTypes'
-import { addTagToItems, removeTagFromItems, type TaggableCollection } from './tags'
+import { addTagToItems, removeTagFromItems, taggableCollections, type TaggableCollection } from './tags'
 
 export type AdvancedSearchArchivedFilter = 'active' | 'with' | 'only'
 
@@ -21,6 +21,7 @@ export interface AdvancedSearchFilters {
   attachmentPresent?: boolean
   openCapturesOnly?: boolean
   networkTypes?: string[]
+  renewalStates?: string[]
 }
 
 export type AdvancedSearchResult = SearchResult & {
@@ -42,7 +43,8 @@ export interface DashboardCockpit {
 
 export interface ArchivedItemSummary {
   id: string
-  type: SearchResult['type'] | 'Workspace'
+  collection: EntityCollection
+  type: string
   title: string
   context: string
   workspaceId: string
@@ -55,26 +57,37 @@ export interface BackupHealth {
   message: string
 }
 
-const searchableCollections = [
-  ['assets', 'Asset'],
-  ['users', 'User'],
-  ['services', 'Service'],
-  ['procedures', 'Procedure'],
-  ['commandSnippets', 'Command Snippet'],
-  ['knownIssues', 'Known Issue'],
-  ['sites', 'Site'],
-  ['locations', 'Location'],
-  ['vendors', 'Vendor'],
-  ['licenses', 'License'],
-  ['contracts', 'Contract'],
-  ['networkObjects', 'Network'],
-  ['racks', 'Rack'],
-  ['captureNotes', 'Capture Note'],
-  ['attachments', 'Attachment'],
-  ['documents', 'Document'],
-] as const
+/** Every collection that can be archived. A search type means its archived records also show in search. */
+const archivableCollections: { collection: EntityCollection; type: string; searchType?: SearchResult['type'] }[] = [
+  { collection: 'workspaces', type: 'Workspace' },
+  ...([
+    ['assets', 'Asset'],
+    ['users', 'User'],
+    ['services', 'Service'],
+    ['procedures', 'Procedure'],
+    ['commandSnippets', 'Command Snippet'],
+    ['knownIssues', 'Known Issue'],
+    ['sites', 'Site'],
+    ['locations', 'Location'],
+    ['vendors', 'Vendor'],
+    ['licenses', 'License'],
+    ['contracts', 'Contract'],
+    ['networkObjects', 'Network'],
+    ['racks', 'Rack'],
+    ['captureNotes', 'Capture Note'],
+    ['attachments', 'Attachment'],
+    ['documents', 'Document'],
+  ] as const).map(([collection, type]) => ({ collection, type, searchType: type })),
+  { collection: 'ipAddressRecords', type: 'IP Address', searchType: 'Network' },
+  { collection: 'rackUnits', type: 'Rack Unit' },
+  { collection: 'procedureRuns', type: 'Procedure Run' },
+  { collection: 'packExports', type: 'Documentation Pack' },
+  { collection: 'savedViews', type: 'Saved View' },
+  { collection: 'tags', type: 'Tag' },
+  { collection: 'templates', type: 'Template' },
+]
 
-type SearchableCollection = typeof searchableCollections[number][0]
+export const archivedItemTypes = archivableCollections.map((item) => item.type)
 
 export function buildDashboardCockpit(data: LocalFirstData, workspaceId: string, now = new Date().toISOString()): DashboardCockpit {
   const missing = buildMissingInformation(data, workspaceId)
@@ -107,11 +120,19 @@ export function buildDashboardCockpit(data: LocalFirstData, workspaceId: string,
 }
 
 export function advancedSearchWorkspace(data: LocalFirstData, workspaceId: string, query: string, filters: AdvancedSearchFilters = {}): AdvancedSearchResult[] {
+  if (!query.trim() && !hasSearchFilters(filters)) return []
   const archived = filters.archived ?? 'active'
-  const activeResults = archived === 'only' ? [] : uniqueResults(searchTerms(query).flatMap((term) => searchWorkspace(data, workspaceId, term)))
-  const archivedResults = archived === 'active' ? [] : uniqueResults(searchTerms(query).flatMap((term) => searchArchivedWorkspace(data, workspaceId, term)))
+  const activeResults = archived === 'only' ? [] : query.trim()
+    ? uniqueResults(searchTerms(query).flatMap((term) => searchWorkspace(data, workspaceId, term)))
+    : listWorkspaceRecords(data, workspaceId)
+  const archivedResults = archived === 'active' ? [] : uniqueResults((query.trim() ? searchTerms(query) : ['']).flatMap((term) => searchArchivedWorkspace(data, workspaceId, term)))
   const missingIds = new Set(buildMissingInformation(data, workspaceId).map((item) => item.objectId))
   const reviewIds = new Set(buildReviewIssues(reviewableEntities(data, workspaceId)).map((item) => item.entityId))
+  const taggedIds = filters.tagIds?.length ? idsWithTags(data, workspaceId, filters.tagIds) : undefined
+  const renewalIds = filters.renewalStates?.length
+    ? new Set(buildRenewalItems(data, workspaceId).filter((item) => filters.renewalStates!.some((state) => state === item.state || renewalStateNames[state]?.includes(item.state))).map((item) => item.objectId))
+    : undefined
+  const openCaptureIds = new Set(data.captureNotes.filter((note) => !note.archivedAt && isActiveCaptureStatus(note.status)).map((note) => note.id))
 
   return [...activeResults.map((result) => ({ ...result, archived: false })), ...archivedResults.map((result) => ({ ...result, archived: true }))]
     .map((result) => ({
@@ -122,25 +143,36 @@ export function advancedSearchWorkspace(data: LocalFirstData, workspaceId: strin
     .filter((result) => !filters.objectTypes?.length || filters.objectTypes.includes(result.type))
     .filter((result) => !filters.needsReviewOnly || result.needsReview)
     .filter((result) => !filters.missingInfoOnly || result.hasMissingInfo)
-    .filter((result) => !filters.tagIds?.length || resultHasTags(data, workspaceId, result, filters.tagIds))
+    .filter((result) => !taggedIds || taggedIds.has(result.id))
+    .filter((result) => !renewalIds || renewalIds.has(result.id))
     .filter((result) => !filters.attachmentPresent || hasAttachment(data, workspaceId, result.id))
-    .filter((result) => !filters.openCapturesOnly || result.type === 'Capture Note')
-    .filter((result) => !filters.networkTypes?.length || result.type !== 'Network' || filters.networkTypes.includes(String(data.networkObjects.find((item) => item.id === result.id)?.networkType ?? '')))
+    .filter((result) => !filters.openCapturesOnly || (result.type === 'Capture Note' && openCaptureIds.has(result.id)))
+    .filter((result) => !filters.networkTypes?.length || filters.networkTypes.includes(String(data.networkObjects.find((item) => item.id === result.id)?.networkType ?? '')))
 }
 
-export function listArchivedItems(data: LocalFirstData, workspaceId: string, type?: ArchivedItemSummary['type'], query = ''): ArchivedItemSummary[] {
+/** Saved views may use these words for a group of renewal states. */
+const renewalStateNames: Record<string, string[]> = { overdue: ['expired'], due_soon: ['within_30', 'within_90'] }
+
+export function hasSearchFilters({ archived, ...filters }: AdvancedSearchFilters & { query?: string }) {
+  return (archived ?? 'active') !== 'active'
+    || Object.entries(filters).some(([key, value]) => key !== 'query' && (Array.isArray(value) ? value.length : value))
+}
+
+/** Archived workspaces and templates belong to no single workspace, so they are listed in each of them. */
+export function listArchivedItems(data: LocalFirstData, workspaceId: string, type?: string, query = ''): ArchivedItemSummary[] {
   const q = query.trim().toLowerCase()
-  return searchableCollections
-    .flatMap(([collection, itemType]) => collectionItems(data, collection)
-      .filter((item) => item.workspaceId === workspaceId && item.archivedAt)
-      .map((item) => ({
+  return archivableCollections
+    .flatMap(({ collection, type: itemType }) => collectionItems(data, collection)
+      .filter((item) => item.archivedAt && (collection === 'workspaces' || collection === 'templates' || item.workspaceId === workspaceId))
+      .map((item): ArchivedItemSummary => ({
         id: item.id,
+        collection,
         type: itemType,
         title: entityTitle(item),
-        context: archivedContext(item),
-        workspaceId,
+        context: archivedContext(data, item),
+        workspaceId: collection === 'workspaces' ? item.id : workspaceId,
         archivedAt: item.archivedAt ?? '',
-      } satisfies ArchivedItemSummary)))
+      })))
     .filter((item) => !type || item.type === type)
     .filter((item) => !q || [item.title, item.context, item.type].some((value) => String(value).toLowerCase().includes(q)))
     .sort((a, b) => Date.parse(b.archivedAt) - Date.parse(a.archivedAt))
@@ -160,7 +192,7 @@ export function bulkArchiveItems(data: LocalFirstData, collection: EntityCollect
   return updateCollection(data, collection, (item) => selected.has(item.id) ? { ...item, archivedAt: now, updatedAt: now } : item)
 }
 
-export function bulkMarkReviewedItems(data: LocalFirstData, collection: EntityCollection, ids: string[], now = new Date().toISOString(), intervalDays = 90): LocalFirstData {
+export function bulkMarkReviewedItems(data: LocalFirstData, collection: EntityCollection, ids: string[], now = new Date().toISOString(), intervalDays?: number): LocalFirstData {
   const selected = new Set(ids)
   return updateCollection(data, collection, (item) => selected.has(item.id) ? markReviewed(item, now, intervalDays) : item)
 }
@@ -185,47 +217,20 @@ export function buildBackupHealth(settings: AppSettings, now = new Date().toISOS
 }
 
 function searchArchivedWorkspace(data: LocalFirstData, workspaceId: string, query: string): SearchResult[] {
-  const q = query.trim().toLowerCase()
-  if (!q) return []
-  return listArchivedItems(data, workspaceId, undefined, query).map((item) => ({
-    id: item.id,
-    type: item.type === 'Workspace' ? 'Site' : item.type,
-    title: item.title,
-    context: `Archived - ${item.context}`,
-    relations: [item.archivedAt],
-  }))
+  return listArchivedItems(data, workspaceId, undefined, query).flatMap((item) => {
+    const type = archivableCollections.find(({ collection }) => collection === item.collection)?.searchType
+    return type ? [{ id: item.id, type, title: item.title, context: `Archived - ${item.context}`, relations: [item.type] }] : []
+  })
 }
 
-function resultHasTags(data: LocalFirstData, workspaceId: string, result: SearchResult, tagIds: string[]) {
-  const collection = resultCollection(result.type)
-  if (!collection) return false
-  const item = (data[collection] as Array<{ id: string; workspaceId: string; tagIds?: string[] }>).find((candidate) => candidate.id === result.id && candidate.workspaceId === workspaceId)
-  return tagIds.every((tagId) => item?.tagIds?.includes(tagId))
+function idsWithTags(data: LocalFirstData, workspaceId: string, tagIds: string[]) {
+  return new Set(taggableCollections.flatMap((collection) => collectionItems(data, collection)
+    .filter((item) => item.workspaceId === workspaceId && tagIds.every((tagId) => (item.tagIds as string[] | undefined)?.includes(tagId)))
+    .map((item) => item.id)))
 }
 
 function hasAttachment(data: LocalFirstData, workspaceId: string, objectId: string) {
   return data.attachments.some((attachment) => attachment.workspaceId === workspaceId && attachment.linkedObjectId === objectId && !attachment.archivedAt)
-}
-
-function resultCollection(type: SearchResult['type']): TaggableCollection | undefined {
-  const map: Partial<Record<SearchResult['type'], TaggableCollection>> = {
-    Asset: 'assets',
-    User: 'users',
-    Service: 'services',
-    Procedure: 'procedures',
-    'Command Snippet': 'commandSnippets',
-    'Known Issue': 'knownIssues',
-    Site: 'sites',
-    Location: 'locations',
-    Vendor: 'vendors',
-    License: 'licenses',
-    Contract: 'contracts',
-    Network: 'networkObjects',
-    Rack: 'racks',
-    'Capture Note': 'captureNotes',
-    Document: 'documents',
-  }
-  return map[type]
 }
 
 function searchTerms(query: string) {
@@ -260,7 +265,7 @@ type CollectionEntity = {
   [key: string]: unknown
 }
 
-function collectionItems(data: LocalFirstData, collection: SearchableCollection): CollectionEntity[] {
+function collectionItems(data: LocalFirstData, collection: EntityCollection): CollectionEntity[] {
   return (data[collection] as unknown as CollectionEntity[]) ?? []
 }
 
@@ -284,9 +289,12 @@ function reviewableEntities(data: LocalFirstData, workspaceId: string): Reviewab
 }
 
 function entityTitle(item: CollectionEntity) {
-  return item.name ?? item.title ?? item.displayName ?? item.fileName ?? item.rawText?.slice(0, 72) ?? item.id
+  const unit = item.unit ? `U${item.unit}` : ''
+  return [item.name, item.title, item.displayName, item.fileName, item.rawText?.slice(0, 72), item.ipAddress, item.label, unit, item.procedureTitle, item.id].find(Boolean) as string
 }
 
-function archivedContext(item: CollectionEntity) {
-  return item.archivedAt ? `Archived ${new Date(item.archivedAt).toLocaleDateString()}` : 'Archived item'
+function archivedContext(data: LocalFirstData, item: CollectionEntity) {
+  const rack = data.racks.find((candidate) => candidate.id === item.rackId)
+  const date = `Archived ${new Date(item.archivedAt ?? '').toLocaleDateString()}`
+  return rack ? `${rack.name}${rack.archivedAt ? ', a rack that is archived too' : ''}. ${date}` : date
 }

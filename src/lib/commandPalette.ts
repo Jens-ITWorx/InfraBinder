@@ -1,7 +1,12 @@
+import type { Attachment } from '../types'
 import type { ViewId } from '../types/appContracts'
 import type { LocalFirstData } from '../types/dataContracts'
+import { focusBelongsToWorkspace, type ObjectFocus } from './objectFocus'
 import { searchWorkspace } from './workspaceSearch'
 import type { SearchResult } from './workspaceTypes'
+
+/** What the palette remembers in localStorage; the second one holds record names. */
+export const commandRecentStorageKeys = ['infrabinder-command-recents', 'infrabinder-command-recent-items'] as const
 
 export type QuickCreateEntity =
   | 'asset'
@@ -58,6 +63,7 @@ const navigationCommands: Array<{
   { view: 'workspaces', label: 'Workspaces', group: 'Main', global: true },
   { view: 'dashboard', label: 'Dashboard', group: 'Main' },
   { view: 'search', label: 'Search', group: 'Main' },
+  { view: 'field-mode', label: 'Field Mode', group: 'Main' },
   { view: 'assets', label: 'Assets', group: 'Objects' },
   { view: 'users', label: 'Users', group: 'Objects' },
   { view: 'sites', label: 'Sites & Locations', group: 'Objects' },
@@ -129,12 +135,46 @@ export function buildCommandPaletteItems(data: LocalFirstData, activeWorkspaceId
       title: result.title,
       subtitle: `${result.type} · ${result.context}`,
       keywords: [result.title, result.type, result.context, ...result.relations],
-      action: { type: 'open_object' as const, objectType: result.type, objectId: result.id, view: commandTargetView(result.type) },
+      action: { type: 'open_object' as const, ...openTarget(data, { objectType: result.type, objectId: result.id }) },
     }))
     : []
 
-  const allItems = [...searchItems, ...navigationItems, ...createItems, ...savedViewItems, ...workspaceItems]
-  return filterCommandItems(allItems, query).slice(0, 30)
+  const commands = [...navigationItems, ...createItems, ...savedViewItems, ...workspaceItems]
+  // Search already matched on fields the palette does not show, such as a serial number.
+  return query.trim() ? [...searchItems, ...filterCommandItems(commands, query)].slice(0, 30) : commands
+}
+
+/** An attachment has no page of its own, so it opens on the record that carries it. */
+export function openTarget(data: LocalFirstData, focus: ObjectFocus): ObjectFocus & { view: ViewId } {
+  const attachment = focus.objectType === 'Attachment' ? data.attachments.find((item) => item.id === focus.objectId) : undefined
+  const objectType = attachment && attachmentOwnerTypes[attachment.linkedObjectType]
+  if (attachment?.linkedObjectType === 'workspace') return { ...focus, view: 'dashboard' }
+  return attachment && objectType
+    ? { objectType, objectId: attachment.linkedObjectId, view: commandTargetView(objectType) }
+    : { ...focus, view: commandTargetView(focus.objectType) }
+}
+
+/** Archived records are absent from their module; the archive is where they can be seen and restored. */
+export function openResultTarget(data: LocalFirstData, result: Pick<SearchResult, 'id' | 'type'> & { archived?: boolean }): ObjectFocus & { view: ViewId } {
+  const focus = { objectType: result.type, objectId: result.id }
+  return result.archived ? { ...focus, view: 'archive-center' } : openTarget(data, focus)
+}
+
+const attachmentOwnerTypes: Partial<Record<Attachment['linkedObjectType'], SearchResult['type']>> = {
+  site: 'Site',
+  location: 'Location',
+  asset: 'Asset',
+  user: 'User',
+  service: 'Service',
+  procedure: 'Procedure',
+  knownIssue: 'Known Issue',
+  captureNote: 'Capture Note',
+  document: 'Document',
+  vendor: 'Vendor',
+  license: 'License',
+  contract: 'Contract',
+  networkObject: 'Network',
+  rack: 'Rack',
 }
 
 export function commandTargetView(type: SearchResult['type']): ViewId {
@@ -161,6 +201,11 @@ export function commandTargetView(type: SearchResult['type']): ViewId {
 
 export function mergeRecentCommandIds(current: string[], nextId: string, limit = 6) {
   return [nextId, ...current.filter((id) => id !== nextId)].slice(0, limit)
+}
+
+/** Recents outlive a workspace switch; titles of another client must not. */
+export function recentsForWorkspace(recents: CommandPaletteItem[], data: LocalFirstData, workspaceId: string) {
+  return recents.filter(({ action }) => action.type === 'open_object' && focusBelongsToWorkspace(data, workspaceId, action))
 }
 
 export function buildRecentCommandItems(items: CommandPaletteItem[], recentIds: string[], snapshots: CommandPaletteItem[] = []): CommandPaletteItem[] {

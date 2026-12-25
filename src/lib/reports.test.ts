@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Asset, AuditEvent, NetworkObject, Service } from '../types'
 import { createSeedData } from './repositorySeed'
+import { buildMissingInformation } from './workspaceMissingInformation'
 import {
   buildAssetLifecycleReport,
   buildAuditActivityReport,
@@ -92,6 +93,18 @@ describe('workspace reporting helpers', () => {
     expect(report.items.some((item) => item.category === 'vpn service')).toBe(true)
     expect(report.items.some((item) => item.category === 'security-sensitive tag')).toBe(true)
     expect(report.note).toContain('documentation-only')
+  })
+
+  it('counts only gaps about access and contacts as missing access documentation', () => {
+    const data = createSeedData()
+    const gaps = buildMissingInformation(data, 'ws-acme')
+    const reported = buildSecurityExposureReport(data, 'ws-acme').items.filter((item) => item.category === 'missing access documentation')
+    const accessFields = ['Service owner', 'Support contact', 'Credential location reference', 'Primary contact', 'Escalation path']
+    expect(reported).toHaveLength(gaps.filter((gap) => accessFields.includes(gap.field)).length)
+    expect(reported.length).toBeLessThan(gaps.length / 2)
+    const withoutOwner = { ...data, services: data.services.map((item) => item.workspaceId === 'ws-acme' ? { ...item, missingFields: ['Service owner', 'Support procedure'] } : { ...item }) }
+    const extra = buildSecurityExposureReport(withoutOwner, 'ws-acme').items.filter((item) => item.category === 'missing access documentation' && item.objectType === 'Service')
+    expect(extra).toHaveLength(withoutOwner.services.filter((item) => item.workspaceId === 'ws-acme').length)
   })
 
   it('summarizes workspace-scoped audit activity without leaking other workspaces', () => {

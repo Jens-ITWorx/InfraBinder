@@ -5,9 +5,13 @@ import type { AttachmentHandlers } from '../../types/viewContracts'
 import type { QuickCaptureInput } from '../../types/captureContracts'
 import { PageHeader } from '../../components/panels/PageHeader'
 import { buildFieldModeDocumentOptions, buildFieldModeSummary } from '../../lib/fieldMode'
+import type { CaptureSaveResult } from '../../lib/captureTypes'
 import { buildDocumentMarkdown } from '../../lib/workspaceMarkdown'
 import { FieldMetric, QuickFieldCapturePanel, SelectedFieldContextPanel, type FieldTarget } from './FieldModePanels'
 import { FieldLookupPanel } from './FieldLookupPanel'
+import { CaptureError, CaptureLinks } from '../shared/CaptureLinks'
+import { useCaptureDraft } from '../shared/useCaptureDraft'
+import { useTransientText } from '../../lib/transientText'
 
 export function FieldModeView({
   workspace,
@@ -19,55 +23,55 @@ export function FieldModeView({
 }: {
   workspace: Workspace
   data: LocalFirstData
-  onAddCapture: (note: QuickCaptureInput) => void
+  onAddCapture: (note: QuickCaptureInput) => Promise<CaptureSaveResult>
   attachmentHandlers: AttachmentHandlers
   onOpenAssets: () => void
   onOpenProcedures: () => void
 }) {
   const [query, setQuery] = useState('')
+  const [showAll, setShowAll] = useState(false)
+  const [savedCount, setSavedCount] = useState(0)
   const [captureText, setCaptureText] = useState('')
   const [captureFile, setCaptureFile] = useState<File | undefined>()
   const [captureCategory, setCaptureCategory] = useState<AttachmentCategory>('asset_photo')
   const [captureDescription, setCaptureDescription] = useState('')
   const [target, setTarget] = useState<FieldTarget | null>(null)
-  const [status, setStatus] = useState('')
-  const summary = useMemo(() => buildFieldModeSummary(data, workspace.id, query), [data, query, workspace.id])
+  const [status, showStatus] = useTransientText()
+  const summary = useMemo(() => buildFieldModeSummary(data, workspace.id, query, showAll ? Infinity : undefined), [data, query, showAll, workspace.id])
   const activeTarget = target && target.item.workspaceId === workspace.id ? target : null
+  const capture = useCaptureDraft({ data, workspaceId: workspace.id, text: captureText, linkedId: activeTarget?.item.id, onSave: onAddCapture })
 
-  const saveCapture = () => {
-    if (!captureText.trim()) {
-      setStatus('Add a short field note first')
-      window.setTimeout(() => setStatus(''), 1800)
-      return
-    }
-    onAddCapture({
-      rawText: captureText.trim(),
+  const selectTarget = (nextTarget: FieldTarget) => {
+    setTarget(nextTarget)
+    // Below xl the details sit under the lists, out of sight on a phone.
+    if (window.innerWidth < 1280) window.requestAnimationFrame(() => document.getElementById('field-context')?.scrollIntoView({ block: 'start' }))
+  }
+
+  const saveCapture = async () => {
+    const saved = await capture.save({
       captureType: 'raw_note',
-      linkedObjectIds: activeTarget ? [activeTarget.item.id] : [],
       attachmentFile: captureFile,
       attachmentCategory: captureCategory,
       attachmentDescription: captureDescription,
     })
+    if (!saved) return
     setCaptureText('')
     setCaptureFile(undefined)
     setCaptureDescription('')
-    setStatus('Field capture saved locally')
-    window.setTimeout(() => setStatus(''), 1800)
+    setSavedCount((count) => count + 1)
+    showStatus('Field capture saved locally')
   }
 
   const copyDocument = (nextTarget: FieldTarget) => {
     const markdown = buildDocumentMarkdown(data, buildFieldModeDocumentOptions(workspace.id, nextTarget.type, nextTarget.item.id))
     if (!navigator.clipboard?.writeText) {
-      setStatus('Clipboard unavailable; open Document Generator for download')
-      window.setTimeout(() => setStatus(''), 2200)
+      showStatus('Clipboard unavailable; open Document Generator for download')
       return
     }
     void navigator.clipboard.writeText(markdown).then(() => {
-      setStatus(`${nextTarget.type === 'asset' ? 'Asset fiche' : 'Procedure'} Markdown copied`)
-      window.setTimeout(() => setStatus(''), 1800)
+      showStatus(`${{ asset: 'Asset fiche', procedure: 'Procedure', location: 'Location' }[nextTarget.type]} Markdown copied`)
     }).catch(() => {
-      setStatus('Clipboard blocked; open Document Generator for download')
-      window.setTimeout(() => setStatus(''), 2200)
+      showStatus('Clipboard blocked; open Document Generator for download')
     })
   }
 
@@ -78,7 +82,7 @@ export function FieldModeView({
         description={`Fast mobile lookup, capture and evidence for ${workspace.name}. Everything stays local to this browser.`}
       />
 
-      <div className="mb-4 grid gap-3 md:grid-cols-3">
+      <div className="mb-4 grid grid-cols-2 gap-2 max-md:[&>*:first-child]:col-span-2 md:grid-cols-3">
         <FieldMetric label="Scope" value={`${workspace.name} only`} />
         <FieldMetric label="Open captures" value={String(summary.openCaptures)} />
         <FieldMetric label="Lookup targets" value={String(summary.attachmentTargets)} />
@@ -87,17 +91,20 @@ export function FieldModeView({
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
         <div className="space-y-4">
           <FieldLookupPanel
+            data={data}
             query={query}
             summary={summary}
             activeTarget={activeTarget}
-            onQueryChange={setQuery}
-            onTargetChange={setTarget}
+            onQueryChange={(value) => { setQuery(value); setShowAll(false) }}
+            onTargetChange={selectTarget}
+            onShowAll={() => setShowAll(true)}
             onCopyDocument={copyDocument}
             onOpenAssets={onOpenAssets}
             onOpenProcedures={onOpenProcedures}
           />
 
           <QuickFieldCapturePanel
+            key={savedCount}
             captureText={captureText}
             captureFile={captureFile}
             captureCategory={captureCategory}
@@ -107,8 +114,12 @@ export function FieldModeView({
             onCaptureFileChange={setCaptureFile}
             onCaptureCategoryChange={setCaptureCategory}
             onCaptureDescriptionChange={setCaptureDescription}
-            onSaveCapture={saveCapture}
-          />
+            onSaveCapture={() => void saveCapture()}
+            saving={capture.saving}
+          >
+            <CaptureLinks data={data} ids={capture.suggestedIds} onRemove={capture.removeLink} />
+            <CaptureError text={capture.error} />
+          </QuickFieldCapturePanel>
         </div>
 
         <SelectedFieldContextPanel

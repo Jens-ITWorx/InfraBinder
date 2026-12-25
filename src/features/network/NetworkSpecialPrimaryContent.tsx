@@ -27,15 +27,15 @@ export function NetworkSpecialPrimaryContent({
   attachmentHandlers,
   objectFocus,
 }: NetworkPrimaryContentProps) {
-  if (isSwitchMatrix) {
+  if (isSwitchMatrix && switchPortMatrix) {
     return <NetworkSwitchMatrixContent workspace={workspace} data={data} switchPortMatrix={switchPortMatrix} />
   }
 
-  if (isPatchPanels) {
+  if (isPatchPanels && patchPanelMapping) {
     return <NetworkPatchPanelContent workspace={workspace} patchPanelMapping={patchPanelMapping} />
   }
 
-  if (isRackLayout) {
+  if (isRackLayout && rackLayout) {
     return (
       <NetworkRackLayoutContent
         workspace={workspace}

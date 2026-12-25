@@ -2,7 +2,11 @@ import type { IpAddressRecord, NetworkObject, Rack, RackUnit } from '../types'
 import type { NetworkData, IpAddressValidationResult, NetworkValidationResult, RackUnitValidationResult, RackValidationResult } from './networkTypes'
 import { networkObjectTypes } from './networkTypes'
 import { ipAddressRecordsForWorkspace, rackUnitRecordsForWorkspace, racksForWorkspace } from './networkSelectors'
-import { addSecretErrors, forbiddenTextPattern, ipv4Pattern, macPattern, sameText, scopedIds } from './networkUtils'
+import { cidrContains, cidrRelation, ipKey, validateCidr, validateIp } from './networkAddress'
+import { connectedPort, isPort } from './networkPorts'
+import { addSecretErrors, macPattern, sameText, scopedIds } from './networkUtils'
+
+export { validateCidr, validateIp, validateIpv4 } from './networkAddress'
 
 export function validateNetworkObjectDraft(
   draft: Partial<NetworkObject>,
@@ -23,9 +27,9 @@ export function validateNetworkObjectDraft(
   if (draft.locationId && !data.locations.some((location) => location.id === draft.locationId && location.workspaceId === workspaceId && !location.archivedAt)) {
     errors.locationId = 'Location must belong to the active workspace.'
   }
-  if (draft.cidr?.trim() && !validateCidr(draft.cidr)) errors.cidr = 'Enter a valid IPv4 CIDR range.'
-  if (draft.gateway?.trim() && !validateIpv4(draft.gateway)) errors.gateway = 'Enter a valid IPv4 gateway.'
-  if (draft.ipAddress?.trim() && !validateIpv4(draft.ipAddress)) errors.ipAddress = 'Enter a valid IPv4 address.'
+  if (draft.cidr?.trim() && !validateCidr(draft.cidr)) errors.cidr = 'Enter a valid CIDR range, such as 192.168.40.0/24.'
+  if (draft.gateway?.trim() && !validateIp(draft.gateway)) errors.gateway = 'Enter a valid gateway address.'
+  if (draft.ipAddress?.trim() && !validateIp(draft.ipAddress)) errors.ipAddress = 'Enter a valid IP address.'
   if (draft.vlanId !== undefined && draft.vlanId !== null && !validateVlanId(draft.vlanId)) errors.vlanId = 'VLAN ID must be 1-4094.'
   if (draft.macAddress?.trim() && !validateMacAddress(draft.macAddress)) errors.macAddress = 'Enter a valid MAC address.'
 
@@ -40,8 +44,16 @@ export function validateNetworkObjectDraft(
   if (networkType === 'vlan' && draft.vlanId && scopedNetwork.some((item) => item.networkType === 'vlan' && item.vlanId === draft.vlanId)) {
     warnings.vlanId = 'This VLAN ID is already documented in this workspace.'
   }
-  if (networkType === 'subnet' && draft.cidr?.trim() && scopedNetwork.some((item) => item.networkType === 'subnet' && sameText(item.cidr, draft.cidr))) {
-    warnings.cidr = 'This subnet CIDR is already documented in this workspace.'
+  const cidr = draft.cidr?.trim() ?? ''
+  if (networkType === 'subnet' && cidr && !errors.cidr) {
+    const related = scopedNetwork.filter((item) => item.networkType === 'subnet').map((item) => ({ item, relation: cidrRelation(cidr, item.cidr ?? '') }))
+    const names = (relation: string) => related.filter((entry) => entry.relation === relation).map(({ item }) => `${item.name} (${item.cidr})`).join(', ')
+    if (names('same')) warnings.cidr = 'This subnet CIDR is already documented in this workspace.'
+    else if (names('inside')) warnings.cidr = `This range lies inside ${names('inside')}.`
+    else if (names('contains')) warnings.cidr = `This range contains ${names('contains')}.`
+  }
+  if (cidr && draft.gateway?.trim() && !errors.cidr && !errors.gateway && !cidrContains(cidr, draft.gateway)) {
+    warnings.gateway = `This gateway is outside ${cidr}.`
   }
   if (networkType === 'switch_port' && draft.parentNetworkObjectId && draft.portLabel?.trim()) {
     const duplicatePort = scopedNetwork.some((item) =>
@@ -60,8 +72,13 @@ export function validateNetworkObjectDraft(
     if (duplicateSsid) warnings.name = 'This SSID is already documented in this workspace or site.'
   }
 
+  const value = sanitizeNetworkRelations({ ...draft, workspaceId, networkType }, data, workspaceId)
+  const farEnd = scopedNetwork.find((item) => item.id === value.connectedNetworkObjectId)
+  const occupant = farEnd && connectedPort(scopedNetwork, farEnd)
+  if (farEnd && occupant) warnings.connectedNetworkObjectId = `${farEnd.name} is already connected to ${occupant.name}.`
+
   return {
-    value: sanitizeNetworkRelations({ ...draft, workspaceId, networkType }, data, workspaceId),
+    value,
     errors,
     warnings,
   }
@@ -78,9 +95,17 @@ export function sanitizeNetworkRelations(
     && item.workspaceId === workspaceId
     && !item.archivedAt,
   )
+  const isLinkedPort = isPort({ networkType: draft.networkType ?? 'other' }) && (data.networkObjects ?? []).some((item) =>
+    item.id === draft.connectedNetworkObjectId
+    && item.id !== draft.id
+    && item.workspaceId === workspaceId
+    && !item.archivedAt
+    && isPort(item),
+  )
   return {
     ...draft,
     workspaceId,
+    ...(draft.connectedNetworkObjectId === undefined ? {} : { connectedNetworkObjectId: isLinkedPort ? draft.connectedNetworkObjectId : '' }),
     siteId: draft.siteId && data.sites.some((site) => site.id === draft.siteId && site.workspaceId === workspaceId && !site.archivedAt) ? draft.siteId : '',
     locationId: draft.locationId && data.locations.some((location) => location.id === draft.locationId && location.workspaceId === workspaceId && !location.archivedAt) ? draft.locationId : '',
     parentNetworkObjectId: scopedParent ? draft.parentNetworkObjectId : '',
@@ -103,13 +128,16 @@ export function validateIpAddressRecordDraft(
   const ipAddress = draft.ipAddress?.trim() ?? ''
   if (!workspaceId.trim()) errors.workspaceId = 'Workspace is required.'
   if (!ipAddress) errors.ipAddress = 'IP address is required.'
-  else if (!validateIpv4(ipAddress)) errors.ipAddress = 'Enter a valid IPv4 address.'
-  if (draft.notes && forbiddenTextPattern.test(draft.notes)) errors.notes = 'Remove password, secret, token or API key terms before saving.'
+  else if (!validateIp(ipAddress)) errors.ipAddress = 'Enter a valid IP address.'
+  addSecretErrors(errors, { notes: draft.notes })
 
   const scopedRecords = ipAddressRecordsForWorkspace(data, workspaceId).filter((item) => item.id !== draft.id)
-  if (ipAddress && scopedRecords.some((item) => sameText(item.ipAddress, ipAddress))) {
-    warnings.ipAddress = 'This IP address is already documented in this workspace.'
-  }
+  const subnet = data.networkObjects.find((item) => item.id === draft.subnetId && item.workspaceId === workspaceId && item.networkType === 'subnet' && !item.archivedAt)
+  const ipWarnings = [
+    ipAddress && scopedRecords.some((item) => ipKey(item.ipAddress) === ipKey(ipAddress)) ? 'This IP address is already documented in this workspace.' : '',
+    ipAddress && !errors.ipAddress && subnet?.cidr && validateCidr(subnet.cidr) && !cidrContains(subnet.cidr, ipAddress) ? `This address is outside ${subnet.name} (${subnet.cidr}).` : '',
+  ].filter(Boolean)
+  if (ipWarnings.length) warnings.ipAddress = ipWarnings.join(' ')
 
   return {
     value: sanitizeIpAddressRecordRelations({
@@ -182,12 +210,15 @@ export function validateRackUnitDraft(
   if (!Number.isInteger(unit) || unit < 1 || unit > (rack?.heightU ?? 60)) errors.unit = `Rack unit must be between 1 and ${rack?.heightU ?? 60}.`
   addSecretErrors(errors, { label: draft.label, notes: draft.notes })
 
-  const duplicate = rackUnitRecordsForWorkspace(data, workspaceId).some((item) =>
+  const occupants = rackUnitRecordsForWorkspace(data, workspaceId).filter((item) =>
     item.id !== draft.id
     && item.rackId === draft.rackId
     && item.unit === unit,
   )
-  if (duplicate) warnings.unit = 'This rack unit is already assigned in the selected rack.'
+  if (occupants.length) {
+    const names = occupants.map((item) => data.assets.find((asset) => asset.id === item.linkedAssetId)?.name || item.label || 'another record').join(', ')
+    warnings.unit = `This rack unit is already assigned to ${names}. Save again only when they share the position.`
+  }
 
   return {
     value: {
@@ -217,16 +248,6 @@ export function sanitizeIpAddressRecordRelations(
     linkedNetworkObjectId: draft.linkedNetworkObjectId && data.networkObjects.some((item) => item.id === draft.linkedNetworkObjectId && item.workspaceId === workspaceId && !item.archivedAt) ? draft.linkedNetworkObjectId : '',
     linkedServiceIds: scopedIds(draft.linkedServiceIds, data.services, workspaceId),
   }
-}
-
-export function validateIpv4(value: string) {
-  return ipv4Pattern.test(value.trim())
-}
-
-export function validateCidr(value: string) {
-  const [ip, prefix] = value.trim().split('/')
-  const prefixNumber = Number(prefix)
-  return validateIpv4(ip) && Number.isInteger(prefixNumber) && prefixNumber >= 0 && prefixNumber <= 32
 }
 
 export function validateVlanId(value: number | string) {

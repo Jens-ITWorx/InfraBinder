@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { Workspace } from '../../types'
 import type { LocalFirstData } from '../../types/dataContracts'
 import { buildImportPreview, exportWorkspaceData, type ImportPlan, type ImportReport } from '../../lib/importExport'
@@ -16,6 +16,7 @@ import { buildSettingsAttachmentActions } from './settingsAttachmentActions'
 import { buildSettingsExportActions } from './settingsExportActions'
 import type { PendingImport, SettingsWorkflow, StorageEstimate } from './settingsWorkflowTypes'
 import { loadTextFile } from './settingsWorkflowFileReaders'
+import { useTransientText } from '../../lib/transientText'
 export type { PendingImport, SettingsWorkflow } from './settingsWorkflowTypes'
 
 export function useSettingsWorkflow({
@@ -30,12 +31,12 @@ export function useSettingsWorkflow({
   workspace: Workspace
   data: LocalFirstData
   settings: AppSettings
-  onImport: (payload: unknown, plan: ImportPlan) => ImportReport
+  onImport: (payload: unknown, plan: ImportPlan) => Promise<ImportReport>
   onExport: (summary: string, workspaceId?: string) => void
   onQaEvidenceGenerated: () => void
   onCreateTag: (name: string) => void
 }): SettingsWorkflow {
-  const [status, setStatus] = useState('')
+  const [status, showStatus] = useTransientText()
   const [importText, setImportText] = useState('')
   const [importError, setImportError] = useState('')
   const [encryptedError, setEncryptedError] = useState('')
@@ -47,7 +48,7 @@ export function useSettingsWorkflow({
   const [newTagName, setNewTagName] = useState('')
   const [pendingImport, setPendingImport] = useState<PendingImport | null>(null)
   const [storageEstimate, setStorageEstimate] = useState<StorageEstimate>(null)
-  const [attachmentBlobRecords, setAttachmentBlobRecords] = useState<AttachmentBlobRecord[]>([])
+  const [attachmentBlobRecords, setAttachmentBlobRecords] = useState<AttachmentBlobRecord[] | null>(null)
   const [attachmentCleanupOpen, setAttachmentCleanupOpen] = useState(false)
 
   const storageStatus = buildStorageStatus(data, settings, detectStorageMode())
@@ -55,11 +56,11 @@ export function useSettingsWorkflow({
   const backupReminder = buildBackupReminder(settings, new Date().toISOString())
   const platformHealth = buildPlatformHealthSummary(data, settings, new Date().toISOString(), storageEstimate)
   const workspaceHealth = buildWorkspaceHealthReport(data, workspace.id, settings, new Date().toISOString(), storageEstimate)
-  const attachmentStorage = buildAttachmentStorageReport(data, attachmentBlobRecords)
+  const attachmentStorage = buildAttachmentStorageReport(data, attachmentBlobRecords, settings.importSnapshots.map((snapshot) => snapshot.payload))
   const workspaceTags = tagsForWorkspace(data, workspace.id)
   const workspaceSavedViews = savedViewsForWorkspace(data, workspace.id)
-  const workspaceBackup = exportWorkspaceData(data, workspace.id)
-  const workspaceJson = JSON.stringify(workspaceBackup, null, 2)
+  const workspaceBackup = useMemo(() => exportWorkspaceData(data, workspace.id), [data, workspace.id])
+  const workspaceJson = useMemo(() => JSON.stringify(workspaceBackup, null, 2), [workspaceBackup])
   const builtInTemplateCount = data.templates.filter((template) => template.isBuiltIn && !template.archivedAt).length
   const customTemplateCount = data.templates.filter((template) => !template.isBuiltIn && !template.archivedAt).length
 
@@ -69,13 +70,8 @@ export function useSettingsWorkflow({
   }, [])
 
   useEffect(() => {
-    void listAttachmentBlobRecords().then(setAttachmentBlobRecords).catch(() => setAttachmentBlobRecords([]))
+    void listAttachmentBlobRecords().then(setAttachmentBlobRecords).catch(() => setAttachmentBlobRecords(null))
   }, [data.attachments])
-
-  const showStatus = (message: string) => {
-    setStatus(message)
-    window.setTimeout(() => setStatus(''), 2000)
-  }
 
   const reportActions = buildSettingsReportActions({
     workspace,
@@ -132,10 +128,16 @@ export function useSettingsWorkflow({
     }
   }
 
-  const confirmImport = () => {
+  const confirmImport = async () => {
     if (!pendingImport) return
-    const report = onImport(pendingImport.payload, { mode: pendingImport.mode, workspaceId: pendingImport.workspaceId })
-    setPendingImport({ ...pendingImport, report })
+    let report: ImportReport
+    try {
+      report = await onImport(pendingImport.payload, { mode: pendingImport.mode, workspaceId: pendingImport.workspaceId })
+    } catch (error) {
+      setPendingImport({ ...pendingImport, error: error instanceof Error ? error.message : 'Import failed' })
+      return
+    }
+    setPendingImport({ ...pendingImport, report, error: undefined })
     setImportText('')
     setImportError('')
     showStatus(`${importModeLabel(report.mode)} complete: ${report.importedCount} imported, ${report.skippedCount} skipped`)

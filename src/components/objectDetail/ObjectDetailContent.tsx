@@ -22,22 +22,22 @@ export function DetailPanel({
   const primaryActions = actions.filter((action, index) => index === 0 || action === 'Edit')
   const secondaryActions = actions.filter((action) => !primaryActions.includes(action))
   return (
-    <article className="min-w-0 rounded-xl border border-[#dedee7] bg-white p-4 shadow-[var(--ib-shadow-card)] sm:p-5">
-      <div className="flex flex-col justify-between gap-3 border-b border-[#eeecf3] pb-4 md:flex-row md:items-start">
+    <article className="min-w-0 rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
+      <div className="flex flex-col justify-between gap-3 border-b border-slate-100 pb-4 2xl:flex-row 2xl:items-start">
         <div className="min-w-0">
-          <h2 className="break-words text-xl font-semibold tracking-[-0.025em] text-[#1a1b22]">{title}</h2>
-          <p className="mt-1 text-[13px] leading-5 text-[#696878]">{subtitle}</p>
+          <h2 className="ib-detail-title break-words text-slate-950">{title}</h2>
+          <p className="mt-1 text-[13px] leading-5 text-slate-600">{subtitle}</p>
         </div>
         <div className="hidden items-start gap-2 md:flex">
           {primaryActions.map((action, index) => (
-            <button key={action} className={`rounded-md px-3 py-2 text-xs font-semibold shadow-sm ${index === 0 ? 'border border-[#4338ca] bg-[#4f46e5] text-white hover:bg-[#3525cd]' : 'border border-[#d7d4e2] text-[#4a4958] hover:bg-[#f4f2fd]'}`} onClick={actionHandlers[action]}>{action}</button>
+            <button key={action} className={`whitespace-nowrap ${index === 0 ? 'ib-primary-button' : 'ib-secondary-button'}`} onClick={actionHandlers[action]}>{action}</button>
           ))}
           {!!secondaryActions.length && (
             <details className="relative">
-              <summary data-testid="detail-more-actions" className="flex h-8 cursor-pointer list-none items-center gap-1.5 rounded-md border border-[#d7d4e2] px-2.5 text-xs font-semibold text-[#4a4958] hover:bg-[#f4f2fd]"><MoreHorizontal size={15} /> More</summary>
-              <div className="absolute right-0 top-10 z-20 grid w-52 gap-1 rounded-lg border border-[#dedee7] bg-white p-1.5 shadow-[var(--ib-shadow-floating)]">
+              <summary data-testid="detail-more-actions" className="ib-secondary-button cursor-pointer list-none"><MoreHorizontal size={15} /> More</summary>
+              <div className="absolute right-0 top-10 z-20 grid w-52 gap-1 rounded-lg border border-slate-200 bg-white p-1.5">
                 {secondaryActions.map((action) => (
-                  <button key={action} className={`rounded-md px-3 py-2 text-left text-xs font-medium hover:bg-[#f5f5f9] ${action === 'Delete' ? 'text-rose-700' : 'text-[#4a4958]'}`} onClick={actionHandlers[action]}>{action}</button>
+                  <button key={action} className={`rounded-md px-3 py-2 text-left text-xs font-medium hover:bg-slate-50 ${action === 'Delete' ? 'text-rose-700' : 'text-slate-700'}`} onClick={actionHandlers[action]}>{action}</button>
                 ))}
               </div>
             </details>
@@ -70,11 +70,11 @@ export function DetailPanel({
 
 export function InfoGrid({ rows }: { rows: [string, string][] }) {
   return (
-    <dl className="grid min-w-0 overflow-hidden rounded-lg border border-[#e4e2eb] sm:grid-cols-2">
+    <dl className="ib-facts">
       {rows.map(([label, value]) => (
-        <div key={label} className="min-w-0 border-b border-[#eeecf3] px-3 py-2.5 last:border-b-0 sm:odd:border-r sm:[&:nth-last-child(-n+2)]:border-b-0">
-          <dt className="text-xs font-medium text-[#777587]">{label}</dt>
-          <dd className="mt-0.5 break-words text-sm font-medium text-[#33333d]">{value}</dd>
+        <div key={label} className="min-w-0">
+          <dt className="text-xs font-medium text-slate-500">{label}</dt>
+          <dd className="mt-0.5 break-words text-sm font-medium text-slate-800">{value}</dd>
         </div>
       ))}
     </dl>
@@ -84,7 +84,7 @@ export function InfoGrid({ rows }: { rows: [string, string][] }) {
 export function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="min-w-0">
-      <h3 className="ib-kicker mb-2 border-b border-[#eeecf3] pb-1.5">{title}</h3>
+      <h3 className="ib-detail-heading">{title}</h3>
       <div className="flex min-w-0 flex-wrap gap-2 break-words">{children}</div>
     </section>
   )
@@ -104,18 +104,18 @@ export function ReviewMetadataCard({ item }: { item: ReviewableEntity }) {
   const status = reviewStatusFromState(item)
   const tone = status === 'current' ? 'green' : status === 'stale' || state.category === 'overdue' ? 'red' : status === 'needs_review' ? 'amber' : 'slate'
   return (
-    <details className="group rounded-lg border border-[#e4e2eb] bg-white">
+    <details className="group rounded-lg border border-slate-200 bg-white">
       <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-3 py-2.5">
         <div className="min-w-0">
-          <span className="text-xs font-semibold text-[#33333d]">Review</span>
-          <span className="ml-2 text-xs text-[#777587]">{state.note}</span>
+          <span className="text-xs font-semibold text-slate-800">Review</span>
+          <span className="ml-2 text-xs text-slate-500">{state.note}</span>
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <Badge tone={tone}>{state.label}</Badge>
-          <ChevronDown size={14} className="text-[#777587] transition group-open:rotate-180" />
+          <ChevronDown size={14} className="text-slate-500 transition group-open:rotate-180" />
         </div>
       </summary>
-      <div className="grid gap-px border-t border-[#eeecf3] bg-[#eeecf3] sm:grid-cols-4">
+      <div className="grid gap-px border-t border-slate-100 bg-slate-100 sm:grid-cols-4">
         <MetaPill label="Status" value={status.replaceAll('_', ' ')} />
         <MetaPill label="Reviewed" value={formatDateLabel(item.lastReviewedAt, 'Never')} />
         <MetaPill label="Next review" value={formatDateLabel(item.nextReviewAt, 'Not scheduled')} />
@@ -127,9 +127,9 @@ export function ReviewMetadataCard({ item }: { item: ReviewableEntity }) {
 
 export function MetaPill({ label, value }: { label: string; value: string }) {
   return (
-    <div className="bg-[#faf9fc] px-3 py-2">
-      <div className="text-xs font-medium text-[#777587]">{label}</div>
-      <div className="mt-0.5 min-w-0 truncate text-xs font-medium text-[#272832]">{value}</div>
+    <div className="bg-slate-50 px-3 py-2">
+      <div className="text-xs font-medium text-slate-500">{label}</div>
+      <div className="mt-0.5 min-w-0 truncate text-xs font-medium text-slate-900">{value}</div>
     </div>
   )
 }

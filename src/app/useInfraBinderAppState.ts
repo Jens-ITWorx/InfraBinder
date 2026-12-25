@@ -1,20 +1,29 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { fadePageIn } from '../theme/theme'
 import type { Workspace } from '../types'
 import { appendAuditEvent, type AuditEventInput } from '../lib/lifecycle'
-import { createDemoSeedData, createRepository, type LocalFirstData } from '../lib/repository'
-import { purgeWorkspaceData } from '../lib/workspaceInjection'
+import { createRepository, type LocalFirstData } from '../lib/repository'
+import { currentBrowserStorageScope, scopedStorageName } from '../lib/browserStorageScope'
+import { loadImportSnapshots, updateImportSnapshots } from '../lib/importSnapshotStore'
+import type { ImportRollbackSnapshot } from '../lib/importSnapshots'
+import { createLocalStoreSession } from '../lib/localStoreSession'
+import { clearRestrictedWorkspace } from '../lib/restrictedWorkspace'
+import { HOMELAB_WORKSPACE_ID } from '../lib/restrictedWorkspaceId'
+import { hasWorkspaceData, purgeWorkspaceData } from '../lib/workspaceInjection'
 import { useAuth } from '../auth/useAuth'
 import { fetchHomelabDataset } from '../auth/authClient'
 import {
   loadAppSettings,
   normalizeAppSettings,
   saveAppSettings,
+  SETTINGS_STORAGE_KEY,
   type AppSettings,
 } from '../lib/settings'
 import { migrateInlineAttachmentBlobs } from '../lib/attachmentBlobStore'
 import type { ScopedWorkspaceData, ViewId } from '../types/appContracts'
 import { buildScopedWorkspaceData } from '../lib/workspaceScope'
-import { buildAppPath, isGlobalView, parseAppRoute } from './routes'
+import { buildAppPath, isGlobalView, parseAppRoute, rememberWorkspace } from './routes'
+import { useTransientText } from '../lib/transientText'
 
 type InfraState = LocalFirstData
 
@@ -60,32 +69,52 @@ const emptyData: InfraState = {
   auditEvents: [],
 }
 
-const HOMELAB_WORKSPACE_ID = 'ws-homelab'
+/** `failed`: the stored data exists but could not be read, so nothing may be written. */
+export type LoadState = 'loading' | 'ready' | 'failed'
 
 export function useInfraBinderAppState() {
   const initialRoute = useMemo(() => parseAppRoute(window.location.pathname), [])
-  const repository = useMemo(() => createRepository(), [])
-  const { canAccessHomelab } = useAuth()
-  const [state, setState] = useState<InfraState>(emptyData)
-  const [dataReady, setDataReady] = useState(false)
+  const { canAccessHomelab, session: authSession } = useAuth()
+  const offline = authSession.status === 'authenticated' && Boolean(authSession.offline)
+  // The gateway decides about Homelab at every visit, so without it the records
+  // stay in the store but are not shown.
+  const homelabAvailable = canAccessHomelab && !offline
+  const [stored, setStored] = useState<InfraState>(emptyData)
+  const state = useMemo(
+    () => homelabAvailable || !hasWorkspaceData(stored, HOMELAB_WORKSPACE_ID) ? stored : purgeWorkspaceData(stored, HOMELAB_WORKSPACE_ID),
+    [homelabAvailable, stored],
+  )
+  const [loadState, setLoadState] = useState<LoadState>('loading')
+  const [saveFailed, setSaveFailed] = useState(false)
+  const dataReady = loadState === 'ready'
+  const store = useMemo(() => {
+    const channel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel(scopedStorageName('infrabinder-data'))
+    const session = createLocalStoreSession(createRepository(), setStored, () => channel?.postMessage('stored'))
+    return { channel, session }
+  }, [])
   const [activeWorkspaceId, setActiveWorkspaceId] = useState(initialRoute.workspaceId)
   const [view, setView] = useState<ViewId>(initialRoute.view)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   // Repository hydration is represented by stable page skeletons/empty shells.
   // A global toast is reserved for user actions, migrations and failures so it
   // never flashes over every page title during normal startup.
-  const [saveStatus, setSaveStatus] = useState('')
+  const [saveStatus, showStatus] = useTransientText()
   const [appSettings, setAppSettings] = useState<AppSettings>(() => loadAppSettings())
-  const saveQueueRef = useRef<Promise<void>>(Promise.resolve())
   const saveRevisionRef = useRef(0)
-  const statusTimeoutRef = useRef<number | null>(null)
 
-  useEffect(() => () => {
-    if (statusTimeoutRef.current !== null) window.clearTimeout(statusTimeoutRef.current)
-  }, [])
-
+  const shownPath = useRef('')
   useEffect(() => {
-    const onPopState = () => {
+    // The first popstate listener of the app: a window runs them in the order they were added.
+    const onPopState = (event: PopStateEvent) => {
+      // Back is Escape while a dialog is open. Leaving the page under an editor would drop what was
+      // typed, or move the open form to the workspace of another client.
+      const dialog = [...document.querySelectorAll('dialog[open]')].at(-1)
+      if (dialog) {
+        event.stopImmediatePropagation()
+        window.history.pushState({}, '', shownPath.current)
+        dialog.dispatchEvent(new Event('cancel', { cancelable: true }))
+        return
+      }
       const route = parseAppRoute(window.location.pathname)
       setActiveWorkspaceId(route.workspaceId)
       setView(route.view)
@@ -96,101 +125,93 @@ export function useInfraBinderAppState() {
 
   useEffect(() => {
     const nextPath = buildAppPath(activeWorkspaceId, view)
+    shownPath.current = nextPath
     if (window.location.pathname !== nextPath) window.history.pushState({}, '', nextPath)
   }, [activeWorkspaceId, view])
 
   useEffect(() => {
     let cancelled = false
-    repository.loadAllData().then(async (loaded) => {
+    async function load() {
+      // Restricted records of an account that lost its entitlement leave this
+      // browser before anything is shown, files and rollback copies included.
+      if (!canAccessHomelab) await clearRestrictedWorkspace(currentBrowserStorageScope())
+      const loaded = await store.session.load()
       if (cancelled) return
-      let safeLoaded = loaded
-
-      // Sanitize restricted workspace records before the first render. A demo
-      // session must never briefly inherit Homelab data cached by a previously
-      // entitled account, including in global import/export surfaces.
-      if (!canAccessHomelab) {
-        safeLoaded = purgeWorkspaceData(loaded, HOMELAB_WORKSPACE_ID)
+      setLoadState('ready')
+      void loadImportSnapshots()
+        .then((importSnapshots) => setAppSettings((current) => ({ ...current, importSnapshots })))
+        .catch(() => undefined)
+      if (loaded.attachments.some((attachment) => attachment.blobDataUrl)) {
+        const migrated = await migrateInlineAttachmentBlobs(loaded.attachments)
+        await store.session.change(loaded, { ...loaded, attachments: migrated.attachments })
       }
-
-      const inlineBlobCount = safeLoaded.attachments.filter((attachment) => attachment.blobDataUrl).length
-      if (inlineBlobCount) {
-        try {
-          const migrated = await migrateInlineAttachmentBlobs(safeLoaded.attachments)
-          const normalized = await repository.saveAllData({ ...safeLoaded, attachments: migrated.attachments })
-          if (cancelled) return
-          setState(normalized)
-          setSaveStatus(`Local data loaded; ${migrated.migratedIds.length} attachment blobs migrated`)
-        } catch {
-          if (cancelled) return
-          setState(safeLoaded)
-          setSaveStatus('Local data loaded; attachment blob migration skipped')
-        }
-      } else setState(safeLoaded)
-      setDataReady(true)
-      if (inlineBlobCount) window.setTimeout(() => setSaveStatus(''), 3200)
-    }).catch(() => {
-      if (!cancelled) {
-        setState(createDemoSeedData())
-        setSaveStatus('Could not load local data; using sample seed')
-        setDataReady(true)
-      }
+    }
+    load().catch(() => {
+      // Never continue with sample data here: the next save would replace the
+      // real records that could not be read.
+      if (!cancelled) setLoadState((current) => current === 'ready' ? current : 'failed')
     })
     return () => {
       cancelled = true
     }
-  }, [repository, canAccessHomelab])
+  }, [store, canAccessHomelab])
 
-  // Sync the backend-gated Homelab workspace into the local store. Entitled
-  // accounts receive the real dataset from the server; everyone else has any
-  // locally-cached Homelab records purged so restricted data is never shown.
+  // Several tabs share one store. A save in one of them reaches the others at once.
   useEffect(() => {
     if (!dataReady) return
-    let cancelled = false
-    async function syncHomelab() {
-      try {
-        if (canAccessHomelab) {
-          const { workspaceId, dataset } = await fetchHomelabDataset()
-          const next = await repository.applyWorkspaceDataset(workspaceId, dataset)
-          if (!cancelled) setState(next)
-        } else {
-          const hasHomelab = state.workspaces.some((workspace) => workspace.id === HOMELAB_WORKSPACE_ID)
-          if (hasHomelab) {
-            const next = await repository.clearWorkspaceData(HOMELAB_WORKSPACE_ID)
-            if (!cancelled) {
-              setState(next)
-              setActiveWorkspaceId((current) => (current === HOMELAB_WORKSPACE_ID ? 'ws-acme' : current))
-            }
-          }
-        }
-      } catch {
-        // Network/permission failure: leave demo data intact, keep Homelab hidden.
-        if (!cancelled && !canAccessHomelab) {
-          const hasHomelab = state.workspaces.some((workspace) => workspace.id === HOMELAB_WORKSPACE_ID)
-          if (hasHomelab) {
-            const next = await repository.clearWorkspaceData(HOMELAB_WORKSPACE_ID)
-            if (!cancelled) setState(next)
-          }
-        }
-      }
+    const refresh = () => { void store.session.load().catch(() => undefined) }
+    const warnBeforeLeaving = (event: BeforeUnloadEvent) => {
+      if (store.session.hasUnsavedChanges()) event.preventDefault()
     }
-    void syncHomelab()
+    store.channel?.addEventListener('message', refresh)
+    window.addEventListener('beforeunload', warnBeforeLeaving)
+    return () => {
+      store.channel?.removeEventListener('message', refresh)
+      window.removeEventListener('beforeunload', warnBeforeLeaving)
+    }
+  }, [store, dataReady])
+
+  useEffect(() => {
+    const takeOverSettings = (event: StorageEvent) => {
+      if (event.key !== scopedStorageName(SETTINGS_STORAGE_KEY)) return
+      setAppSettings((current) => ({ ...loadAppSettings(), importSnapshots: current.importSnapshots }))
+    }
+    window.addEventListener('storage', takeOverSettings)
+    return () => window.removeEventListener('storage', takeOverSettings)
+  }, [])
+
+  // Entitled accounts receive the current Homelab dataset from the gateway.
+  // Edits made in this browser are kept; see applyWorkspaceDataset.
+  useEffect(() => {
+    if (!dataReady || !homelabAvailable) return
+    let cancelled = false
+    fetchHomelabDataset()
+      .then(({ workspaceId, dataset }) => cancelled ? undefined : store.session.applyServedWorkspace(workspaceId, dataset))
+      .catch(() => undefined) // The copy from the previous visit stays available.
     return () => {
       cancelled = true
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [repository, canAccessHomelab, dataReady])
+  }, [store, homelabAvailable, dataReady])
 
   const visibleWorkspaces = useMemo(
-    () => state.workspaces.filter(
-      (workspace) =>
-        !workspace.archivedAt && (workspace.id !== HOMELAB_WORKSPACE_ID || canAccessHomelab),
-    ),
-    [canAccessHomelab, state.workspaces],
+    () => state.workspaces.filter((workspace) => !workspace.archivedAt),
+    [state.workspaces],
   )
   const activeWorkspace: Workspace = visibleWorkspaces.find((workspace) => workspace.id === activeWorkspaceId)
     ?? visibleWorkspaces[0]
     ?? state.workspaces[0]
     ?? fallbackWorkspace
+
+  useEffect(() => {
+    if (dataReady && activeWorkspace.id !== fallbackWorkspace.id) rememberWorkspace(activeWorkspace.id)
+  }, [activeWorkspace.id, dataReady])
+
+  // On a first visit, or when the last workspace is gone, pages outside a workspace show the first
+  // one. The menu has to lead there too.
+  useEffect(() => {
+    if (!dataReady || activeWorkspace.id === fallbackWorkspace.id) return
+    if (view === 'not-found' || isGlobalView(view)) setActiveWorkspaceId(activeWorkspace.id)
+  }, [activeWorkspace.id, dataReady, view])
 
   useEffect(() => {
     if (!dataReady || view === 'not-found' || isGlobalView(view)) return
@@ -202,70 +223,80 @@ export function useInfraBinderAppState() {
     [state, activeWorkspace.id],
   )
 
+  // User navigation fades the main column in (see fadePageIn); route sync stays instant.
+  const navigateView = useCallback((nextView: ViewId) => {
+    setView(nextView)
+    fadePageIn()
+  }, [])
+
   const openWorkspace = (workspaceId: string, nextView: ViewId = 'dashboard') => {
     setActiveWorkspaceId(workspaceId)
     setView(nextView)
     setMobileMenuOpen(false)
+    fadePageIn()
+  }
+
+  /** Merges into what is stored now, which another tab may have changed. */
+  const patchSettings = (patch: Partial<AppSettings>) => {
+    const next = normalizeAppSettings({ ...loadAppSettings(), ...patch })
+    saveAppSettings(next)
+    setAppSettings((current) => ({ ...next, importSnapshots: current.importSnapshots }))
   }
 
   const persistSettings = (next: AppSettings) => {
-    const normalized = normalizeAppSettings(next)
-    setAppSettings(normalized)
-    saveAppSettings(normalized)
+    const changed = Object.entries(next).filter(([key, value]) => key !== 'importSnapshots' && value !== appSettings[key as keyof AppSettings])
+    patchSettings(Object.fromEntries(changed))
   }
 
-  const patchSettings = (patch: Partial<AppSettings>) => {
-    setAppSettings((current) => {
-      const next = normalizeAppSettings({ ...current, ...patch })
-      saveAppSettings(next)
-      return next
-    })
+  const persistImportSnapshots = async (change: (stored: ImportRollbackSnapshot[]) => ImportRollbackSnapshot[]) => {
+    const importSnapshots = await updateImportSnapshots(change)
+    setAppSettings((current) => ({ ...current, importSnapshots }))
   }
 
-  const persistState = (incoming: InfraState, status = 'Saved locally') => {
-    const next = canAccessHomelab ? incoming : purgeWorkspaceData(incoming, HOMELAB_WORKSPACE_ID)
+  const settleSave = async (save: Promise<void>, status: string) => {
     const revision = ++saveRevisionRef.current
-    setState(next)
-    setSaveStatus(status)
-    patchSettings({ lastSavedAt: new Date().toISOString() })
-    saveQueueRef.current = saveQueueRef.current
-      .catch(() => undefined)
-      .then(async () => {
-        try {
-          const saved = await repository.saveAllData(next)
-          if (revision === saveRevisionRef.current) setState(saved)
-        } catch {
-          if (revision === saveRevisionRef.current) setSaveStatus('Save failed')
-        }
-      })
-    if (statusTimeoutRef.current !== null) window.clearTimeout(statusTimeoutRef.current)
-    statusTimeoutRef.current = window.setTimeout(() => {
-      if (revision === saveRevisionRef.current) setSaveStatus('')
-    }, 1800)
+    try {
+      await save
+      setSaveFailed(false)
+      patchSettings({ lastSavedAt: new Date().toISOString() })
+      if (revision === saveRevisionRef.current) showStatus(status)
+      return true
+    } catch {
+      setSaveFailed(true)
+      showStatus('')
+      return false
+    }
   }
 
-  const persistWithAudits = (next: InfraState, events: AuditEventInput[], status = 'Saved locally') => {
+  /**
+   * Shows `incoming` right away and resolves to whether it was stored. Callers
+   * derive it from the state of their render, which may be older than the
+   * current one after a dialog or a file read; the session merges the two.
+   */
+  const persistState = (incoming: InfraState, status = 'Saved locally') => {
+    const next = homelabAvailable ? incoming : purgeWorkspaceData(incoming, HOMELAB_WORKSPACE_ID)
+    return settleSave(store.session.change(state, next), status)
+  }
+
+  const retrySave = () => settleSave(store.session.retry(), 'Saved locally')
+
+  const persistWithAudits = (next: InfraState, events: AuditEventInput[], status = 'Saved locally') => (
     persistState({
       ...next,
       auditEvents: events.reduce((items, event) => appendAuditEvent(items, event), next.auditEvents ?? []),
     }, status)
-  }
+  )
 
-  const persistWithAudit = (next: InfraState, event: AuditEventInput, status = 'Saved locally') => {
+  const persistWithAudit = (next: InfraState, event: AuditEventInput, status = 'Saved locally') => (
     persistWithAudits(next, [event], status)
-  }
-
-  const setTransientStatus = (status: string, timeout = 1800) => {
-    setSaveStatus(status)
-    if (statusTimeoutRef.current !== null) window.clearTimeout(statusTimeoutRef.current)
-    statusTimeoutRef.current = window.setTimeout(() => setSaveStatus(''), timeout)
-  }
+  )
 
   return {
-    repository,
     state,
-    setState,
-    dataReady,
+    loadState,
+    offline,
+    saveFailed,
+    retrySave,
     data: state,
     activeWorkspaceId,
     setActiveWorkspaceId,
@@ -273,18 +304,18 @@ export function useInfraBinderAppState() {
     visibleWorkspaces,
     scoped,
     view,
-    setView,
+    setView: navigateView,
     mobileMenuOpen,
     setMobileMenuOpen,
     saveStatus,
-    setSaveStatus,
     appSettings,
     persistSettings,
+    persistImportSnapshots,
     patchSettings,
     persistState,
     persistWithAudits,
     persistWithAudit,
-    setTransientStatus,
+    setTransientStatus: showStatus,
     openWorkspace,
   }
 }

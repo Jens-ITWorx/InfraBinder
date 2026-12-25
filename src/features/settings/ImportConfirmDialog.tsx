@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Database } from 'lucide-react'
 import type { ImportPlan, ImportPreview, ImportReport } from '../../lib/importExport'
+import { ModalFrame } from '../../components/dialogs/ModalFrame'
 import { SettingLine } from './SettingsPrimitives'
 import { importModeLabel } from './importMode'
 import {
@@ -17,18 +18,18 @@ export function ImportConfirmDialog({
   onCancel,
   onConfirm,
 }: {
-  pending: { preview: ImportPreview; mode: ImportPlan['mode']; workspaceId?: string; report?: ImportReport }
+  pending: { preview: ImportPreview; mode: ImportPlan['mode']; workspaceId?: string; report?: ImportReport; error?: string }
   onChange: (patch: Partial<{ mode: ImportPlan['mode']; workspaceId?: string }>) => void
   onCancel: () => void
-  onConfirm: () => void
+  onConfirm: () => void | Promise<void>
 }) {
-  const { preview, report } = pending
+  const { preview, report, error } = pending
+  const [busy, setBusy] = useState(false)
   const [activeTab, setActiveTab] = useState<ImportPreviewTab>('summary')
   const selectedWorkspaceId = pending.workspaceId ?? preview.workspaces[0]?.id ?? ''
   const selectedWorkspaceName = preview.workspaces.find((workspace) => workspace.id === selectedWorkspaceId)?.name ?? preview.workspaceName ?? 'Selected workspace'
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/40 p-4" role="dialog" aria-modal="true" aria-labelledby="import-confirm-title" data-testid="import-confirm-dialog">
-      <div className="max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-lg border border-slate-200 bg-white p-5 shadow-2xl">
+    <ModalFrame labelledBy="import-confirm-title" testId="import-confirm-dialog" panelClassName="max-w-3xl p-5" onCancel={busy ? undefined : onCancel}>
         <div className="flex items-start gap-3">
           <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-amber-50 text-amber-700"><Database size={18} /></span>
           <div>
@@ -49,11 +50,11 @@ export function ImportConfirmDialog({
           <ImportModePanel pending={pending} selectedWorkspaceId={selectedWorkspaceId} onChange={onChange} />
         </div>
         {report && <ImportResultReport report={report} selectedWorkspaceName={selectedWorkspaceName} />}
+        {error && <p role="alert" className="mt-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</p>}
         <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
           <button type="button" data-testid="import-confirm-cancel" className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50" onClick={onCancel}>{report ? 'Close' : 'Cancel import'}</button>
-          {!report && <button type="button" data-testid="import-confirm-apply" className={`rounded-lg px-4 py-2 text-sm font-medium text-white ${pending.mode === 'replace' ? 'bg-rose-700 hover:bg-rose-600' : 'bg-slate-900 hover:bg-slate-800'}`} onClick={onConfirm}>{importModeLabel(pending.mode)}</button>}
+          {!report && <button type="button" data-testid="import-confirm-apply" className={`rounded-lg px-4 py-2 text-sm font-medium text-white ${pending.mode === 'replace' ? 'bg-rose-700 hover:bg-rose-600' : 'bg-slate-900 hover:bg-slate-800'}`} disabled={busy} onClick={() => { setBusy(true); void Promise.resolve(onConfirm()).finally(() => setBusy(false)) }}>{busy ? 'Importing…' : importModeLabel(pending.mode)}</button>}
         </div>
-      </div>
-    </div>
+    </ModalFrame>
   )
 }

@@ -1,11 +1,12 @@
 import { ArrowDown, ArrowUp, X } from 'lucide-react'
 import type { ProcedureStep, ProcedureStepType } from '../../types'
 import { procedureStepTypeLabel, procedureStepTypes } from '../../lib/procedures'
+import { newRecordId } from '../../lib/recordIds'
 import { SelectInput, TextAreaInput, TextInput } from '../../components/forms/FormControls'
 
 export function ProcedureStepEditor({ steps, error, onChange }: { steps: ProcedureStep[]; error?: string; onChange: (steps: ProcedureStep[]) => void }) {
   const addStep = () => {
-    onChange([...steps, { id: `step-${Date.now()}`, type: 'instruction', text: '' }])
+    onChange([...steps, { id: newRecordId('step', 'procedure'), type: 'instruction', text: '' }])
   }
   const updateStep = (index: number, patch: Partial<ProcedureStep>) => {
     onChange(steps.map((step, stepIndex) => stepIndex === index ? { ...step, ...patch } : step))

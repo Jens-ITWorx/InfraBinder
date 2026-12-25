@@ -1,7 +1,7 @@
 import type { LocalFirstData } from '../types/dataContracts'
 import { buildCaptureDocumentDraft, buildCaptureDocumentVersion } from './captureDrafts'
-import { markCaptureProcessed } from './captureMutations'
-import { appendCapturedText, captureTitle } from './captureText'
+import { addCaptureToNotes, captureNoteTargets, markCaptureProcessed, moveCaptureEvidence } from './captureMutations'
+import { captureTitle } from './captureText'
 import type { CaptureOutputConversion, CaptureOutputConversionResult } from './captureTypes'
 
 export function applyCaptureOutputConversion(
@@ -16,47 +16,23 @@ export function applyCaptureOutputConversion(
     return { data, skipped: true, reason: 'Capture note not found in active workspace', events: [] }
   }
 
-  if (output.type === 'vendor_note') {
-    const vendor = data.vendors.find((item) => item.workspaceId === workspaceId && !item.archivedAt && note.linkedObjectIds.includes(item.id))
-    if (!vendor) return { data, skipped: true, reason: 'Link a vendor first', events: [] }
-    const nextVendor = { ...vendor, notes: appendCapturedText(vendor.notes, note.rawText), updatedAt: now }
-    const processed = markCaptureProcessed(note, now)
+  if (output.type !== 'document_draft') {
+    const { entityType, label } = captureNoteTargets[output.type]
+    const object = output.type === 'network_note' ? 'network object' : label
+    const added = addCaptureToNotes(data, note, output.type, now)
+    if (!added) return { data, skipped: true, reason: `Link ${output.type === 'asset_note' ? 'an' : 'a'} ${object} first`, events: [] }
     return {
-      data: {
-        ...data,
-        vendors: data.vendors.map((item) => item.id === vendor.id ? nextVendor : item),
-        captureNotes: data.captureNotes.map((item) => item.id === note.id ? processed : item),
-      },
-      outputId: vendor.id,
+      data: added.data,
+      outputId: added.target.id,
       skipped: false,
       events: [
-        { workspaceId, entityType: 'Vendor', entityId: vendor.id, action: 'update', summary: `Capture note added to vendor ${vendor.name}` },
-        { workspaceId, entityType: 'CaptureNote', entityId: note.id, action: 'capture_processed', summary: `Capture note ${captureTitle(note)} processed as vendor note` },
+        { workspaceId, entityType, entityId: added.target.id, action: 'update', summary: `Capture note added to ${object} ${added.target.name}` },
+        { workspaceId, entityType: 'CaptureNote', entityId: note.id, action: 'capture_processed', summary: `Capture note ${captureTitle(note)} processed as ${label} note` },
       ],
     }
   }
 
-  if (output.type === 'network_note') {
-    const networkObject = data.networkObjects.find((item) => item.workspaceId === workspaceId && !item.archivedAt && note.linkedObjectIds.includes(item.id))
-    if (!networkObject) return { data, skipped: true, reason: 'Link a network object first', events: [] }
-    const nextNetworkObject = { ...networkObject, notes: appendCapturedText(networkObject.notes, note.rawText), updatedAt: now }
-    const processed = markCaptureProcessed(note, now)
-    return {
-      data: {
-        ...data,
-        networkObjects: data.networkObjects.map((item) => item.id === networkObject.id ? nextNetworkObject : item),
-        captureNotes: data.captureNotes.map((item) => item.id === note.id ? processed : item),
-      },
-      outputId: networkObject.id,
-      skipped: false,
-      events: [
-        { workspaceId, entityType: 'NetworkObject', entityId: networkObject.id, action: 'update', summary: `Capture note added to network object ${networkObject.name}` },
-        { workspaceId, entityType: 'CaptureNote', entityId: note.id, action: 'capture_processed', summary: `Capture note ${captureTitle(note)} processed as network note` },
-      ],
-    }
-  }
-
-  const document = buildCaptureDocumentDraft(note, now)
+  const document = buildCaptureDocumentDraft(data, note, now)
   const version = buildCaptureDocumentVersion(document, now)
   const processed = markCaptureProcessed(note, now)
   return {
@@ -65,14 +41,7 @@ export function applyCaptureOutputConversion(
       documents: [document, ...data.documents],
       documentVersions: [version, ...data.documentVersions],
       captureNotes: data.captureNotes.map((item) => item.id === note.id ? processed : item),
-      attachments: data.attachments.map((attachment) => attachment.linkedObjectType === 'captureNote' && attachment.linkedObjectId === note.id
-        ? {
-            ...attachment,
-            linkedObjectType: 'document' as const,
-            linkedObjectId: document.id,
-            updatedAt: now,
-          }
-        : attachment),
+      attachments: moveCaptureEvidence(data, note.id, 'document', document.id, now),
     },
     outputId: document.id,
     skipped: false,

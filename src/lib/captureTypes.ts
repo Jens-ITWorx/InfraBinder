@@ -8,6 +8,8 @@ export interface CaptureValidationResult {
   warnings: Record<string, string>
 }
 
+export type CaptureSaveResult = { saved: true } | { saved: false; reason: string }
+
 export interface CaptureSuggestion {
   captureType: CaptureNote['captureType']
   suggestedTargetType?: CaptureNote['suggestedTargetType']
@@ -41,10 +43,9 @@ export interface CaptureBulkActionResult {
   skippedIds: string[]
 }
 
-export type CaptureOutputConversion =
-  | { type: 'vendor_note' }
-  | { type: 'network_note' }
-  | { type: 'document_draft' }
+export type CaptureNoteOutput = 'asset_note' | 'service_note' | 'location_note' | 'vendor_note' | 'network_note'
+
+export type CaptureOutputConversion = { type: CaptureNoteOutput | 'document_draft' }
 
 export interface CaptureOutputConversionResult {
   data: LocalFirstData

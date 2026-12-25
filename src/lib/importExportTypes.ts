@@ -1,6 +1,6 @@
 import type { LocalFirstData } from '../types/dataContracts'
 
-export type ImportMode = 'replace' | 'merge' | 'merge-new' | 'merge-overwrite' | 'single-workspace' | 'import-as-new-workspace' | 'skip-conflicts'
+export type ImportMode = 'replace' | 'merge' | 'merge-new' | 'merge-overwrite' | 'single-workspace' | 'replace-workspace' | 'import-as-new-workspace' | 'skip-conflicts'
 export type CountKey = Exclude<keyof LocalFirstData, 'auditEvents'>
 export type ImportCollectionKey = keyof LocalFirstData
 
@@ -35,10 +35,12 @@ export const countCollections: CountKey[] = [
 export const mergeCollections: CountKey[] = countCollections
 export const previewCollections: ImportCollectionKey[] = [...countCollections, 'auditEvents']
 
+export const BACKUP_VERSION = 2
+
 export interface BackupPayload {
   meta: {
     app: 'InfraBinder'
-    version: 2
+    version: typeof BACKUP_VERSION
     exportedAt: string
     scope: 'workspace' | 'all-workspaces'
     workspaceId?: string
@@ -113,7 +115,8 @@ export interface ImportPreview {
   totalObjects: number
   conflicts: ImportConflict[]
   warnings: string[]
-  noSecrets: { status: 'passed' }
+  /** Records whose text looks like it holds a password or key. */
+  secretLocations: string[]
   data: LocalFirstData
 }
 

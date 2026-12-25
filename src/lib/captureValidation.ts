@@ -1,17 +1,17 @@
 import type { CaptureNote } from '../types'
 import type { LocalFirstData } from '../types/dataContracts'
 import { captureTriageColumns, isActiveCaptureStatus, normalizeCaptureStatus } from './captureStatus'
-import { forbiddenCaptureTextPattern } from './captureText'
 import type { CaptureTriageBoard, CaptureValidationResult } from './captureTypes'
+import { containsSecretValue } from './secretPatterns'
 
 export function validateCaptureDraft(draft: Partial<CaptureNote>, data: LocalFirstData, workspaceId: string): CaptureValidationResult {
   const errors: Record<string, string> = {}
   if (!String(draft.rawText ?? '').trim()) errors.rawText = 'Capture note text is required.'
   if (!workspaceId.trim()) errors.workspaceId = 'Workspace is required.'
-  if (draft.rawText && forbiddenCaptureTextPattern.test(draft.rawText)) {
+  if (containsSecretValue(draft.rawText)) {
     errors.rawText = 'Remove password, secret, token or API key terms before saving.'
   }
-  if (draft.title && forbiddenCaptureTextPattern.test(draft.title)) {
+  if (containsSecretValue(draft.title)) {
     errors.title = 'Remove password, secret, token or API key terms before saving.'
   }
 

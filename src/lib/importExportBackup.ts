@@ -1,46 +1,18 @@
 import type { LocalFirstData } from '../types/dataContracts'
-import { attachmentMetadataForExport } from './attachments'
 import { normalizeInfraData } from './repository'
-import { createDemoSeedData } from './demoSeed'
 import { countImportObjects } from './importExportCounts'
-import { assertNoForbiddenSecrets, stripAttachmentBlobs } from './importExportSecrets'
-import type { BackupPayload, ImportSummary } from './importExportTypes'
+import { assertNoSecretFields, stripAttachmentBlobs } from './importExportSecrets'
+import { BACKUP_VERSION, previewCollections, type BackupPayload, type ImportSummary } from './importExportTypes'
+import { extractWorkspaceData } from './workspaceInjection'
 
 export function exportWorkspaceData(data: LocalFirstData, workspaceId: string): BackupPayload {
   const workspace = data.workspaces.find((item) => item.id === workspaceId)
   if (!workspace) throw new Error('Workspace not found')
-  const scoped: LocalFirstData = {
-    workspaces: [workspace],
-    sites: data.sites.filter((item) => item.workspaceId === workspaceId),
-    locations: data.locations.filter((item) => item.workspaceId === workspaceId),
-    users: data.users.filter((item) => item.workspaceId === workspaceId),
-    assets: data.assets.filter((item) => item.workspaceId === workspaceId),
-    services: data.services.filter((item) => item.workspaceId === workspaceId),
-    procedures: data.procedures.filter((item) => item.workspaceId === workspaceId),
-    procedureRuns: data.procedureRuns.filter((item) => item.workspaceId === workspaceId),
-    commandSnippets: data.commandSnippets.filter((item) => item.workspaceId === workspaceId),
-    knownIssues: data.knownIssues.filter((item) => item.workspaceId === workspaceId),
-    vendors: data.vendors.filter((item) => item.workspaceId === workspaceId),
-    licenses: data.licenses.filter((item) => item.workspaceId === workspaceId),
-    contracts: data.contracts.filter((item) => item.workspaceId === workspaceId),
-    networkObjects: data.networkObjects.filter((item) => item.workspaceId === workspaceId),
-    ipAddressRecords: (data.ipAddressRecords ?? []).filter((item) => item.workspaceId === workspaceId),
-    racks: data.racks.filter((item) => item.workspaceId === workspaceId),
-    rackUnits: data.rackUnits.filter((item) => item.workspaceId === workspaceId),
-    captureNotes: data.captureNotes.filter((item) => item.workspaceId === workspaceId),
-    attachments: data.attachments.filter((item) => item.workspaceId === workspaceId).map(attachmentMetadataForExport),
-    documents: data.documents.filter((item) => item.workspaceId === workspaceId),
-    documentVersions: data.documentVersions.filter((item) => item.workspaceId === workspaceId),
-    packExports: data.packExports.filter((item) => item.workspaceId === workspaceId),
-    tags: data.tags.filter((item) => item.workspaceId === workspaceId),
-    savedViews: data.savedViews.filter((item) => item.workspaceId === workspaceId),
-    templates: [],
-    auditEvents: data.auditEvents.filter((item) => item.workspaceId === workspaceId),
-  }
+  const scoped = stripAttachmentBlobs({ templates: [], ...extractWorkspaceData(data, workspaceId) } as unknown as LocalFirstData)
   return {
     meta: {
       app: 'InfraBinder',
-      version: 2,
+      version: BACKUP_VERSION,
       exportedAt: new Date().toISOString(),
       scope: 'workspace',
       workspaceId,
@@ -56,7 +28,7 @@ export function exportAllData(data: LocalFirstData): BackupPayload {
   return {
     meta: {
       app: 'InfraBinder',
-      version: 2,
+      version: BACKUP_VERSION,
       exportedAt: new Date().toISOString(),
       scope: 'all-workspaces',
       included: 'all locally stored workspaces',
@@ -67,12 +39,22 @@ export function exportAllData(data: LocalFirstData): BackupPayload {
 }
 
 export function importBackupPayload(payload: unknown): LocalFirstData {
-  assertNoForbiddenSecrets(payload)
+  assertNoSecretFields(payload)
   if (!payload || typeof payload !== 'object') throw new Error('Import must be a JSON object')
   const candidate = payload as Partial<BackupPayload>
   if (candidate.meta?.app !== 'InfraBinder') throw new Error('Import is not an InfraBinder backup')
+  if (Number(candidate.meta.version) > BACKUP_VERSION) throw new Error('This backup was made by a newer version of InfraBinder. Update this app first; nothing was imported.')
   if (!candidate.data || typeof candidate.data !== 'object') throw new Error('Import does not contain data')
-  return normalizeInfraData({ ...createDemoSeedData(), ...candidate.data })
+  const source = candidate.data as unknown as Record<string, unknown>
+  const complete = Object.fromEntries(previewCollections.map((collection) => {
+    const items = source[collection] ?? []
+    if (!Array.isArray(items) || items.some((item) => !item || typeof item !== 'object' || typeof (item as { id?: unknown }).id !== 'string')) {
+      throw new Error(`Import is damaged: "${collection}" is not a list of records. Nothing was imported.`)
+    }
+    return [collection, items]
+  })) as unknown as LocalFirstData
+  if (!complete.workspaces.length) throw new Error('Import does not contain a workspace')
+  return normalizeInfraData(stripAttachmentBlobs(complete))
 }
 
 export function buildImportSummary(payload: unknown): ImportSummary {
@@ -90,7 +72,7 @@ export function buildImportSummary(payload: unknown): ImportSummary {
     warnings: [
       'Import replaces the current local InfraBinder data.',
       'Review the source file before importing customer or workspace data.',
-      'Secret-like fields and values are rejected before this confirmation step.',
+      'Files with password or token fields are rejected before this confirmation step.',
     ],
     data,
   }

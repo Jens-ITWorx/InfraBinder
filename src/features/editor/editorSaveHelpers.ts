@@ -7,12 +7,14 @@ import { buildEditorSaveMutation } from './editorMutations'
 
 export type EditorSaveActionOptions = {
   state: LocalFirstData
+  editor: EditorState | null
   captureConversion: CaptureConversionState | null
   persistWithAudit: (next: LocalFirstData, event: AuditEventInput, status?: string) => void
   persistWithAudits: (next: LocalFirstData, events: AuditEventInput[], status?: string) => void
   setActiveWorkspaceId: (workspaceId: string) => void
   setCaptureConversion: (conversion: CaptureConversionState | null) => void
   setEditor: (editor: EditorState | null) => void
+  setTransientStatus: (message: string, duration?: number) => void
 }
 
 type SaveHelperOptions = Pick<EditorSaveActionOptions, 'persistWithAudit' | 'setEditor'>

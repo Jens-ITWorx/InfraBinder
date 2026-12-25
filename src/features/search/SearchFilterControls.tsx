@@ -3,7 +3,7 @@ import type { AdvancedSearchArchivedFilter } from '../../lib/product'
 import { SelectInput } from '../../components/forms/FormControls'
 import type { SearchObjectTypeFilter } from './searchControlTypes'
 
-const objectTypeOptions = ['All', 'Asset', 'User', 'Service', 'Procedure', 'Command Snippet', 'Known Issue', 'Site', 'Location', 'Network', 'Rack', 'Vendor', 'License', 'Contract', 'Attachment', 'Capture Note'].map((item) => [item, item] as [string, string])
+const objectTypeOptions = ['All', 'Asset', 'User', 'Service', 'Procedure', 'Command Snippet', 'Known Issue', 'Site', 'Location', 'Network', 'Rack', 'Vendor', 'License', 'Contract', 'Attachment', 'Capture Note', 'Document'].map((item) => [item, item] as [string, string])
 
 export function SearchFilterControls({
   filtersOpen,
@@ -79,7 +79,7 @@ function SearchCheckbox({
   className?: string
 }) {
   return (
-    <label className={`${className} flex min-h-10 items-center gap-2 rounded-md border border-[#dedce8] bg-[#f8f6fc] px-3 py-2 text-[13px] font-medium text-[#4a4958]`}>
+    <label className={`${className} flex min-h-10 items-center gap-2 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-[13px] font-medium text-slate-700`}>
       <input type="checkbox" checked={checked} onChange={(event) => onChange(event.target.checked)} />
       {label}
     </label>

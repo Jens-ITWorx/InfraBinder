@@ -6,12 +6,14 @@ const APP_SHELL = [
   '/manifest.webmanifest',
   '/pwa-icon.svg',
 ]
+// The build fills in the scripts, styles and fonts of this release (vite.offline.ts).
+const BUILD_ASSETS = []
 const CACHEABLE_DESTINATIONS = new Set(['style', 'script', 'font', 'image', 'manifest'])
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME)
-      .then((cache) => cache.addAll(APP_SHELL))
+      .then((cache) => cache.addAll([...APP_SHELL, ...BUILD_ASSETS]))
       .then(() => self.skipWaiting()),
   )
 })
@@ -20,9 +22,16 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys()
       .then((keys) => Promise.all(keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key))))
+      .then(() => caches.open(CACHE_NAME))
+      .then((cache) => cache.keys().then((requests) => Promise.all(requests.filter(isFromEarlierRelease).map((request) => cache.delete(request)))))
       .then(() => self.clients.claim()),
   )
 })
+
+function isFromEarlierRelease(request) {
+  const { pathname } = new URL(request.url)
+  return pathname.startsWith('/assets/') && BUILD_ASSETS.length > 0 && !BUILD_ASSETS.includes(pathname) && !/\.(?:png|jpe?g|svg|webp)$/.test(pathname)
+}
 
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return

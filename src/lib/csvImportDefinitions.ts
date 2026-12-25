@@ -10,6 +10,14 @@ export function getCsvImportFieldDefinitions(importType: CsvImportType): CsvImpo
       { key: 'primaryContact', label: 'Primary contact' },
       { key: 'notes', label: 'Notes' },
     ],
+    locations: [
+      { key: 'name', label: 'Name', required: true },
+      { key: 'site', label: 'Site', required: true },
+      { key: 'type', label: 'Type' },
+      { key: 'floor', label: 'Floor' },
+      { key: 'room', label: 'Room' },
+      { key: 'notes', label: 'Notes' },
+    ],
     assets: [
       { key: 'name', label: 'Name', required: true },
       { key: 'assetType', label: 'Asset type' },
@@ -72,6 +80,7 @@ export function buildCsvMappingSuggestions(sourceHeaders: string[], importType: 
 export function csvImportTypeLabel(importType: CsvImportType) {
   const labels: Record<CsvImportType, string> = {
     sites: 'Sites',
+    locations: 'Locations',
     assets: 'Assets',
     users: 'Users',
     services: 'Services',
@@ -117,6 +126,8 @@ export function fieldAliases(fieldKey: string) {
     status: ['status', 'state', 'device_state', 'compliance_state'],
     site: ['site', 'site_name', 'location_site'],
     location: ['location', 'location_name', 'room', 'office_location'],
+    floor: ['floor', 'level', 'storey'],
+    room: ['room', 'room_number', 'room_name'],
     assignedUser: ['assigned_user', 'assigned_to', 'primary_user', 'primary_user_upn', 'user_principal_name'],
     ipAddress: ['ip_address', 'ipaddress', 'ip', 'ipv4', 'primary_ip4'],
     macAddress: ['mac_address', 'macaddress', 'mac'],

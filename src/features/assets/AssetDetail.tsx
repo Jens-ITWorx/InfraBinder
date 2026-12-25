@@ -1,5 +1,6 @@
 import type { Asset, KnownIssue, Procedure, Service } from '../../types'
 import type { LocalFirstData } from '../../types/dataContracts'
+import { useDocumentGenerator } from '../../components/documentGenerator'
 import { getLocationName, getSiteName } from '../../lib/workspaceSelectors'
 import {
   ActivityCard,
@@ -8,6 +9,7 @@ import {
   InfoGrid,
   ReviewMetadataCard,
   ScopeBadge,
+  Section,
 } from '../../components/objectDetail/ObjectDetailPrimitives'
 import type { AttachmentHandlers, LifecycleHandlers } from '../../types/viewContracts'
 import { entityActivity } from '../shared/viewHelpers'
@@ -66,8 +68,9 @@ export function AssetDetail({
     ...licenses.map((license) => `License: ${license.name}`),
     ...contracts.map((contract) => `Contract: ${contract.name}`),
   ]
+  const openGenerator = useDocumentGenerator()
   return (
-    <DetailPanel title={asset.name} subtitle={`${asset.assetType} - ${asset.status.replaceAll('_', ' ')} - ${getSiteName(data, asset.siteId)} / ${getLocationName(data, asset.locationId)}`} actions={['Generate document', ...reviewActions, 'Edit', 'Archive', 'Delete']} actionHandlers={{ 'Mark as reviewed': () => lifecycle.onMarkReviewed(asset), 'Mark as needs review': () => lifecycle.onMarkNeedsReview(asset), 'Set review interval': () => lifecycle.onSetReviewInterval(asset), 'Clear review date': () => lifecycle.onClearReviewDate(asset), Edit: () => onEdit(asset), Archive: () => onArchive(asset), Delete: () => onDelete(asset) }}>
+    <DetailPanel title={asset.name} subtitle={`${asset.assetType} - ${asset.status.replaceAll('_', ' ')} - ${getSiteName(data, asset.siteId)} / ${getLocationName(data, asset.locationId)}`} actions={['Generate document', ...reviewActions, 'Edit', 'Archive', 'Delete']} actionHandlers={{ 'Generate document': () => openGenerator({ documentType: 'asset fiche', scope: 'asset', scopeId: asset.id }), 'Mark as reviewed': () => lifecycle.onMarkReviewed(asset), 'Mark as needs review': () => lifecycle.onMarkNeedsReview(asset), 'Set review interval': () => lifecycle.onSetReviewInterval(asset), 'Clear review date': () => lifecycle.onClearReviewDate(asset), Edit: () => onEdit(asset), Archive: () => onArchive(asset), Delete: () => onDelete(asset) }}>
       {workspace && <ScopeBadge workspace={workspace} />}
       <AssetTagChipList tagIds={asset.tagIds} tags={data.tags} />
       <ReviewMetadataCard item={asset} />
@@ -78,14 +81,16 @@ export function AssetDetail({
         ['MAC address', asset.macAddress],
         ['Asset tag', asset.assetTag],
         ['Serial number', asset.serialNumber || 'Missing'],
+        ['Assigned to', data.users.find((user) => user.id === asset.assignedUserId)?.displayName ?? 'Not assigned'],
         ['Rack position', rackUnit ? `${rack?.name ?? 'Unknown rack'} U${rackUnit.unit}` : 'Not documented'],
       ]} />
+      <Section title="Notes"><p className="whitespace-pre-line text-sm leading-6 text-slate-700">{asset.notes || 'No notes documented.'}</p></Section>
       <AssetRelationshipOverview services={services} procedures={procedures} issues={issues} siteName={siteName} locationName={locationName} />
       <AssetNetworkContext networkObjects={networkObjects} />
       <AssetRackContext rackUnit={rackUnit} rack={rack} assetName={asset.name} />
       <AssetCommercialContext items={commercialItems} />
       <AssetKnownIssuesSection issues={issues} />
-      <AssetMissingInfoSection asset={asset} />
+      <AssetMissingInfoSection asset={asset} onAddInfo={() => onEdit(asset)} />
       <AttachmentSection workspace={workspace ?? data.workspaces[0]} data={data} linkedObjectType="asset" linkedObjectId={asset.id} handlers={attachmentHandlers} />
       <ActivityCard events={entityActivity(data, asset.id)} />
     </DetailPanel>

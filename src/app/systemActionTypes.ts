@@ -4,9 +4,9 @@ import type { CaptureConversionState } from '../types/captureContracts'
 import type { AppSettings } from '../lib/settings'
 import type { SampleRestoreState } from '../components/dialogs/AppDialogs'
 import type { ViewId } from '../types/appContracts'
-import type { createRepository, LocalFirstData } from '../lib/repository'
-
-export type Repository = ReturnType<typeof createRepository>
+import type { ImportRollbackSnapshot } from '../lib/importSnapshots'
+import type { LocalFirstData } from '../lib/repository'
+import type { ShowText } from '../lib/transientText'
 
 export type SystemConfirmRequest = {
   title: string
@@ -20,12 +20,10 @@ export type SystemConfirmRequest = {
 
 export type SystemActionOptions = {
   state: LocalFirstData
-  repository: Repository
   appSettings: AppSettings
-  setState: Dispatch<SetStateAction<LocalFirstData>>
-  setSaveStatus: Dispatch<SetStateAction<string>>
+  setTransientStatus: ShowText
   setActiveWorkspaceId: Dispatch<SetStateAction<string>>
-  setView: Dispatch<SetStateAction<ViewId>>
+  setView: (view: ViewId) => void
   setMobileMenuOpen: Dispatch<SetStateAction<boolean>>
   setQuickCaptureOpen: Dispatch<SetStateAction<boolean>>
   setEditor: Dispatch<SetStateAction<EditorState | null>>
@@ -33,7 +31,8 @@ export type SystemActionOptions = {
   setSampleRestoreState: Dispatch<SetStateAction<SampleRestoreState>>
   setSampleRestoreError: Dispatch<SetStateAction<string>>
   requestConfirm: (config: SystemConfirmRequest) => void
-  patchSettings: (patch: Partial<AppSettings>) => void
   persistSettings: (next: AppSettings) => void
-  persistState: (next: LocalFirstData, status?: string) => void
+  /** `change` receives the list as it is stored now, not the one of this render. */
+  persistImportSnapshots: (change: (stored: ImportRollbackSnapshot[]) => ImportRollbackSnapshot[]) => Promise<void>
+  persistState: (next: LocalFirstData, status?: string) => Promise<boolean>
 }

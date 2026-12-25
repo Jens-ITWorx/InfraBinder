@@ -1,11 +1,10 @@
 import { useEffect, useState } from 'react'
 import type { ViewId } from '../types/appContracts'
-import { mergeRecentCommandIds, type CommandPaletteAction, type CommandPaletteItem } from '../lib/commandPalette'
+import { commandRecentStorageKeys, mergeRecentCommandIds, type CommandPaletteAction, type CommandPaletteItem } from '../lib/commandPalette'
 import type { ObjectFocus } from '../lib/objectFocus'
 import { scopedStorageName } from '../lib/browserStorageScope'
 
-const commandRecentsStorageKey = 'infrabinder-command-recents'
-const commandRecentItemsStorageKey = 'infrabinder-command-recent-items'
+const [commandRecentsStorageKey, commandRecentItemsStorageKey] = commandRecentStorageKeys
 
 export function useCommandPaletteWorkflow({
   setView,
@@ -31,6 +30,8 @@ export function useCommandPaletteWorkflow({
       if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'k') return
       if (isEditableTarget(event.target)) return
       event.preventDefault()
+      // A command would act on the page behind the dialog and replace an editor that is in use.
+      if (document.querySelector('dialog[open]')) return
       setOpen(true)
     }
     window.addEventListener('keydown', handleShortcut)
@@ -70,7 +71,7 @@ export function useCommandPaletteWorkflow({
     if (action.type === 'open_object') {
       setObjectFocus({ objectType: action.objectType, objectId: action.objectId })
       setView(action.view)
-      setTransientStatus(`${item.title} opened in ${action.view}`)
+      setTransientStatus(`${item.title} opened in ${action.view.replaceAll('-', ' ')}`)
       return
     }
 

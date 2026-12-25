@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -35,6 +36,8 @@ async function entraOwner() {
   return request.agent(app).set('Cookie', `${config.session.cookieName}=${await signSession(identity)}`)
 }
 
+const sha256 = (value: string) => createHash('sha256').update(value).digest('hex')
+
 describe('gateway security contract', () => {
   it('keeps the public demo enabled without exposing the local administrator email', async () => {
     const response = await request(app).get('/api/auth/config').expect(200)
@@ -48,7 +51,7 @@ describe('gateway security contract', () => {
     expect(health.headers['cache-control']).toBe('no-store')
     expect(JSON.stringify(health.body)).not.toContain('secret')
     const ready = await request(app).get('/api/ready').expect(200)
-    expect(ready.body).toMatchObject({ status: 'ready', storage: { driver: 'sqlite', schemaVersion: 5 } })
+    expect(ready.body).toMatchObject({ status: 'ready', storage: { driver: 'sqlite', schemaVersion: 6 } })
     expect(ready.body.storage).not.toHaveProperty('path')
     expect(ready.headers['cache-control']).toBe('no-store')
   })
@@ -156,7 +159,7 @@ describe('gateway security contract', () => {
     const origin = { Origin: 'http://localhost:5173' }
     const owner = request.agent(app)
     await owner.post('/api/auth/login').set(origin).send({ email: 'admin@example.com', password: 'InitialPassword!123' }).expect(200)
-    const payload = { name: 'Large encrypted workspace', encryptedPayload: 'x'.repeat(1_750_000), checksum: 'c'.repeat(64), baseVersion: 0 }
+    const payload = { name: 'Large encrypted workspace', encryptedPayload: 'x'.repeat(1_750_000), checksum: sha256('x'.repeat(1_750_000)), baseVersion: 0 }
     await owner.put('/api/sync/workspaces/ws-large-envelope').set(origin).send(payload).expect(201)
     await owner.put('/api/sync/workspaces/ws-too-large-envelope').set(origin).send({ ...payload, encryptedPayload: 'x'.repeat(1_750_001) })
       .expect(400, { error: 'Encrypted workspace payload is invalid or too large', code: 'INVALID_PAYLOAD' })
@@ -168,11 +171,11 @@ describe('gateway security contract', () => {
     const origin = { Origin: 'http://localhost:5173' }
     const owner = request.agent(app)
     await owner.post('/api/auth/login').set(origin).send({ email: 'admin@example.com', password: 'InitialPassword!123' }).expect(200)
-    const payload = { name: 'ACME Logistics', encryptedPayload: 'encrypted-envelope-v1', checksum: 'a'.repeat(64), baseVersion: 0 }
+    const payload = { name: 'ACME Logistics', encryptedPayload: 'encrypted-envelope-v1', checksum: sha256('encrypted-envelope-v1'), baseVersion: 0 }
     const created = await owner.put('/api/sync/workspaces/ws-acme').set(origin).send(payload).expect(201)
     expect(created.body.workspace).toMatchObject({ id: 'ws-acme', version: 1, role: 'owner' })
-    await owner.put('/api/sync/workspaces/ws-acme').set(origin).send({ ...payload, encryptedPayload: 'stale-envelope' }).expect(409)
-    await owner.put('/api/sync/workspaces/ws-acme').set(origin).send({ ...payload, encryptedPayload: 'encrypted-envelope-v2', checksum: 'b'.repeat(64), baseVersion: 1 }).expect(200)
+    await owner.put('/api/sync/workspaces/ws-acme').set(origin).send({ ...payload, encryptedPayload: 'stale-envelope', checksum: sha256('stale-envelope') }).expect(409)
+    await owner.put('/api/sync/workspaces/ws-acme').set(origin).send({ ...payload, encryptedPayload: 'encrypted-envelope-v2', checksum: sha256('encrypted-envelope-v2'), baseVersion: 1 }).expect(200)
     const fetched = await owner.get('/api/sync/workspaces/ws-acme').expect(200)
     expect(fetched.body.workspace).toMatchObject({ version: 2, encryptedPayload: 'encrypted-envelope-v2' })
     const events = await owner.get('/api/sync/workspaces/ws-acme/events').expect(200)

@@ -2,10 +2,9 @@ import { randomBytes } from 'node:crypto'
 import { Router } from 'express'
 import bcrypt from 'bcryptjs'
 import { config } from '../config.ts'
-import { requireSession } from '../middleware.ts'
+import { asyncHandler, requireSession, setSessionCookie } from '../middleware.ts'
 import { verifyLocalCredentials } from '../auth/localAuth.ts'
 import { signSession } from '../auth/session.ts'
-import { setSessionCookie } from '../middleware.ts'
 import { rateLimit } from '../security.ts'
 import {
   createApiKey,
@@ -61,7 +60,7 @@ profileRouter.patch('/', requireSession, (req, res) => {
   res.json(updateProfile(identity.email, patch))
 })
 
-profileRouter.post('/password', requireSession, rateLimit({ namespace: 'password-change', windowMs: 15 * 60_000, maxAttempts: 5, lockMs: 60_000, resetOnSuccess: true }), async (req, res) => {
+profileRouter.post('/password', requireSession, rateLimit({ namespace: 'password-change', windowMs: 15 * 60_000, maxAttempts: 5, lockMs: 60_000, resetOnSuccess: true }), asyncHandler(async (req, res) => {
   const identity = req.identity!
   if (identity.provider !== 'local') {
     res.status(400).json({ error: 'Password is managed by your identity provider' })
@@ -85,7 +84,7 @@ profileRouter.post('/password', requireSession, rateLimit({ namespace: 'password
   setSessionCookie(res, await signSession(identity))
   const profile = getProfile(identity.email, identity.name, identity.jobTitle)
   res.json({ ok: true, lastPasswordChangeAt: profile.lastPasswordChangeAt })
-})
+}))
 
 profileRouter.post('/api-keys', requireSession, rateLimit({ namespace: 'api-key-create', windowMs: 60_000, maxAttempts: 10, lockMs: 60_000 }), (req, res) => {
   const identity = req.identity!

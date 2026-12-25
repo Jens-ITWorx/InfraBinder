@@ -14,8 +14,10 @@ import type { buildWorkspaceActions } from '../features/workspace/workspaceActio
 import type { buildProcedureRunActions } from '../features/procedures/procedureRunActions'
 import type { buildCommandSnippetActions } from '../features/procedures/commandSnippetActions'
 import type { ScopedWorkspaceData, ViewId } from '../types/appContracts'
+import type { DocumentTarget } from '../lib/documentScopes'
 import type { ObjectFocus } from '../lib/objectFocus'
-import type { Workspace } from '../types'
+import type { Template, Workspace } from '../types'
+import type { AttentionModel } from '../lib/attention'
 
 export type LifecycleFactory = <T extends ReviewableEntity>(collection: EntityCollection, entityType: string) => LifecycleHandlers<T>
 export type CaptureActions = ReturnType<typeof buildCaptureActions>
@@ -35,6 +37,8 @@ export type AppViewRouterProps = {
   activeWorkspace: Workspace
   scoped: ScopedWorkspaceData
   appSettings: AppSettings
+  /** Built once in App for the active workspace; views reuse it instead of rebuilding. */
+  attention: AttentionModel | null
   attachmentHandlers: AttachmentHandlers
   lifecycleHandlers: LifecycleFactory
   openWorkspace: (workspaceId: string, nextView?: ViewId) => void
@@ -50,4 +54,10 @@ export type AppViewRouterProps = {
   onSavedViewApplied?: () => void
   objectFocus?: ObjectFocus | null
   onOpenObjectFocus: (focus: ObjectFocus, view?: ViewId) => void
+  /** The record the document generator was opened for, if any. */
+  generatorTarget?: DocumentTarget
+  /** The pack template the pack builder was opened with, if any. */
+  packTemplateId?: string
+  /** Opens a document or pack template in the tool that uses it. */
+  onOpenTemplate: (template: Template) => void
 }

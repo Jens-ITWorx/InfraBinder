@@ -2,7 +2,8 @@ import type { Asset, IpAddressRecord, NetworkObject, NetworkObjectType, Rack, Ra
 import type { NetworkData, DuplicateVlanItem, NetworkMissingInformationItem, NetworkOverview, PatchPanelMapping, PatchPanelMappingPanel, PatchPanelMappingRow, RackLayout, RackLayoutRack, RackLayoutUnit, RackMissingInformationItem, SubnetUsageReport, SwitchPortMatrix, SwitchPortMatrixRow } from './networkTypes'
 import { ipAddressRecordsForWorkspace, networkObjectsForWorkspace, rackUnitRecordsForWorkspace, racksForWorkspace } from './networkSelectors'
 import { networkTypeLabel } from './networkUtils'
-import { validateCidr, validateIpv4 } from './networkValidation'
+import { cidrContains, ipKey, subnetCapacity } from './networkAddress'
+import { connectedPort } from './networkPorts'
 import { escapeCsvCell } from './csv'
 
 export function buildNetworkOverview(data: Pick<NetworkData, 'networkObjects'> & { ipAddressRecords?: IpAddressRecord[] }, workspaceId: string): NetworkOverview {
@@ -24,6 +25,8 @@ export function buildNetworkOverview(data: Pick<NetworkData, 'networkObjects'> &
     ipConflicts: ipAddressRecordsForWorkspace(data, workspaceId).filter((item) => item.status === 'conflict').length,
   }
 }
+
+export const rackPositionField = 'Rack position'
 
 export function buildRackLayout(data: { racks?: Rack[]; rackUnits?: RackUnit[]; sites: NetworkData['sites']; locations: NetworkData['locations']; assets: NetworkData['assets'] }, workspaceId: string): RackLayout {
   const racks = racksForWorkspace(data, workspaceId)
@@ -71,10 +74,10 @@ export function buildRackMissingInformation(data: { racks?: Rack[]; rackUnits?: 
     severity: 'important',
     objectId: asset.id,
     objectName: asset.name,
-    objectType: 'Rack',
-    field: 'Rack position',
+    objectType: 'Asset',
+    field: rackPositionField,
     impact: `${asset.name} is likely rack-mounted, but support cannot locate its rack unit from the documentation.`,
-    suggestedAction: `Add ${asset.name} to the correct rack unit or mark the asset as not rack-mounted in notes.`,
+    suggestedAction: `Add ${asset.name} to the correct rack unit or set the asset to not rack-mounted.`,
   }))
 }
 
@@ -172,19 +175,22 @@ export function buildSubnetUsageReport(data: Pick<NetworkData, 'networkObjects'>
   return {
     subnets: subnets.map((subnet) => {
       const linked = records.filter((record) => record.subnetId === subnet.id)
-      const inside = linked.filter((record) => subnet.cidr?.trim() ? ipInCidr(record.ipAddress, subnet.cidr) : true)
+      const outside = new Set(subnet.cidr?.trim() ? linked.filter((record) => !cidrContains(subnet.cidr!, record.ipAddress)) : [])
+      const statuses = statusByAddress(linked.filter((record) => !outside.has(record)))
+      const count = (status: IpAddressRecord['status']) => statuses.filter((item) => item === status).length
       return {
         subnetId: subnet.id,
         name: subnet.name,
         cidr: subnet.cidr ?? '',
         vlanId: subnet.vlanId,
-        capacity: subnet.cidr?.trim() && validateCidr(subnet.cidr) ? subnetCapacity(subnet.cidr) : 0,
-        used: countIpStatus(inside, 'used'),
-        reserved: countIpStatus(inside, 'reserved'),
-        available: countIpStatus(inside, 'available'),
-        unknown: countIpStatus(inside, 'unknown'),
-        conflict: countIpStatus(inside, 'conflict'),
-        outsideIpIds: linked.filter((record) => subnet.cidr?.trim() && !ipInCidr(record.ipAddress, subnet.cidr)).map((record) => record.id),
+        capacity: subnetCapacity(subnet.cidr ?? ''),
+        documented: statuses.length,
+        used: count('used'),
+        reserved: count('reserved'),
+        available: count('available'),
+        unknown: count('unknown'),
+        conflict: count('conflict'),
+        outsideIpIds: [...outside].map((record) => record.id),
       }
     }),
     orphanedIpRecords: records.filter((record) => !record.subnetId || !subnetIds.has(record.subnetId)),
@@ -204,7 +210,8 @@ export function buildSwitchPortMatrix(data: SwitchPortMatrixData, workspaceId: s
       const parentSwitch = switches.find((item) => item.id === port.parentNetworkObjectId)
       const assetNames = namesForIds(port.linkedAssetIds, data.assets)
       const locationNames = namesForIds(port.linkedLocationIds, data.locations)
-      const patchPanelName = patchPanelForPort(networkObjects, port)
+      const farEnd = connectedPort(networkObjects, port)
+      const patchPort = farEnd?.networkType === 'patch_port' ? farEnd : undefined
       const missingInfo = missingFieldsForNetworkObject(port)
       return {
         workspaceId,
@@ -215,7 +222,8 @@ export function buildSwitchPortMatrix(data: SwitchPortMatrixData, workspaceId: s
         portLabel: port.portLabel || port.name,
         status: port.status,
         vlanId: port.vlanId,
-        patchPanelName,
+        patchPanelName: networkObjects.find((item) => item.id === patchPort?.parentNetworkObjectId)?.name ?? patchPort?.name ?? '',
+        patchPortLabel: patchPort ? patchPort.portLabel || patchPort.name : '',
         locationNames,
         assetNames,
         notes: port.notes || '',
@@ -234,14 +242,14 @@ export function buildPatchPanelMapping(data: SwitchPortMatrixData, workspaceId: 
   const networkObjects = networkObjectsForWorkspace(data, workspaceId)
   const panels = networkObjects.filter((item) => item.networkType === 'patch_panel').sort((left, right) => left.name.localeCompare(right.name, undefined, { numeric: true, sensitivity: 'base' }))
   const patchPorts = networkObjects.filter((item) => item.networkType === 'patch_port')
-  const switchPorts = networkObjects.filter((item) => item.networkType === 'switch_port')
   const switches = networkObjects.filter((item) => item.networkType === 'switch')
 
   const panelRows = panels.map((panel): PatchPanelMappingPanel => {
     const ports = patchPorts
       .filter((port) => port.parentNetworkObjectId === panel.id)
       .map((port): PatchPanelMappingRow => {
-        const switchPort = findSwitchPortForPatchPort(port, switchPorts)
+        const farEnd = connectedPort(networkObjects, port)
+        const switchPort = farEnd?.networkType === 'switch_port' ? farEnd : undefined
         const parentSwitch = switches.find((item) => item.id === switchPort?.parentNetworkObjectId)
         const locationNames = namesForIds(port.linkedLocationIds, data.locations)
         const assetNames = namesForIds(port.linkedAssetIds, data.assets)
@@ -260,9 +268,9 @@ export function buildPatchPanelMapping(data: SwitchPortMatrixData, workspaceId: 
           patchPortName: port.name,
           patchPortLabel: port.portLabel || port.name,
           switchId: parentSwitch?.id ?? switchPort?.parentNetworkObjectId ?? '',
-          switchName: parentSwitch?.name ?? 'Not linked',
+          switchName: parentSwitch?.name ?? 'Not documented',
           switchPortId: switchPort?.id ?? '',
-          switchPortLabel: switchPort?.portLabel || switchPort?.name || 'Not linked',
+          switchPortLabel: switchPort?.portLabel || switchPort?.name || 'Not documented',
           status: port.status,
           locationNames,
           assetNames,
@@ -289,13 +297,14 @@ export function buildPatchPanelMapping(data: SwitchPortMatrixData, workspaceId: 
 }
 
 export function exportSwitchPortMatrixCsv(data: SwitchPortMatrixData, workspaceId: string) {
-  const header = ['Switch', 'Port', 'Status', 'VLAN', 'Patch panel', 'Location', 'Asset', 'Review', 'Missing info', 'Notes']
+  const header = ['Switch', 'Port', 'Status', 'VLAN', 'Patch panel', 'Patch port', 'Location', 'Asset', 'Review', 'Missing info', 'Notes']
   const rows = buildSwitchPortMatrix(data, workspaceId).rows.map((row) => [
     row.switchName,
     row.portLabel,
     row.status,
     row.vlanId ?? '',
-    row.patchPanelName,
+    row.patchPanelName || 'Not documented',
+    row.patchPortLabel || 'Not documented',
     row.locationNames.join('; ') || 'None linked',
     row.assetNames.join('; ') || 'None linked',
     row.reviewStatus,
@@ -309,8 +318,16 @@ function countType(items: NetworkObject[], type: NetworkObjectType) {
   return items.filter((item) => item.networkType === type).length
 }
 
-function countIpStatus(items: IpAddressRecord[], status: IpAddressRecord['status']) {
-  return items.filter((item) => item.status === status).length
+/** Several records can describe one address; it then counts once, under its most telling status. */
+function statusByAddress(records: IpAddressRecord[]) {
+  const rank: IpAddressRecord['status'][] = ['unknown', 'available', 'reserved', 'used', 'conflict']
+  const statuses = new Map<string, IpAddressRecord['status']>()
+  records.forEach((record) => {
+    const key = ipKey(record.ipAddress)
+    const known = statuses.get(key)
+    if (!known || rank.indexOf(record.status) > rank.indexOf(known)) statuses.set(key, record.status)
+  })
+  return [...statuses.values()]
 }
 
 function duplicateVlanGroups(vlans: NetworkObject[]): DuplicateVlanItem[] {
@@ -341,22 +358,6 @@ function comparePortLabels(left: string, right: string) {
   return left.localeCompare(right, undefined, { numeric: true, sensitivity: 'base' })
 }
 
-function patchPanelForPort(networkObjects: NetworkObject[], port: NetworkObject) {
-  const linkedPatchPort = networkObjects.find((item) =>
-    item.networkType === 'patch_port'
-    && (item.linkedLocationIds.some((id) => port.linkedLocationIds.includes(id)) || item.linkedAssetIds.some((id) => port.linkedAssetIds.includes(id))),
-  )
-  if (!linkedPatchPort?.parentNetworkObjectId) return ''
-  return networkObjects.find((item) => item.id === linkedPatchPort.parentNetworkObjectId && item.networkType === 'patch_panel')?.name ?? ''
-}
-
-function findSwitchPortForPatchPort(patchPort: NetworkObject, switchPorts: NetworkObject[]) {
-  return switchPorts.find((port) =>
-    port.linkedAssetIds.some((id) => patchPort.linkedAssetIds.includes(id))
-    || port.linkedLocationIds.some((id) => patchPort.linkedLocationIds.includes(id)),
-  )
-}
-
 function namesForIds<T extends { id: string; name?: string; displayName?: string; title?: string }>(ids: string[] = [], items: T[]) {
   return ids.map((id) => {
     const item = items.find((candidate) => candidate.id === id)
@@ -366,25 +367,6 @@ function namesForIds<T extends { id: string; name?: string; displayName?: string
 
 function csvCell(value: unknown) {
   return escapeCsvCell(value)
-}
-
-function subnetCapacity(cidr: string) {
-  const prefix = Number(cidr.trim().split('/')[1])
-  if (prefix >= 32) return 1
-  if (prefix === 31) return 2
-  return Math.max(0, 2 ** (32 - prefix) - 2)
-}
-
-function ipInCidr(ipAddress: string, cidr: string) {
-  if (!validateIpv4(ipAddress) || !validateCidr(cidr)) return false
-  const [network, prefixText] = cidr.trim().split('/')
-  const prefix = Number(prefixText)
-  const mask = prefix === 0 ? 0 : (0xffffffff << (32 - prefix)) >>> 0
-  return (ipv4ToNumber(ipAddress) & mask) === (ipv4ToNumber(network) & mask)
-}
-
-function ipv4ToNumber(value: string) {
-  return value.split('.').reduce((result, part) => ((result << 8) + Number(part)) >>> 0, 0)
 }
 
 function severityForNetworkField(item: NetworkObject, field: string): NetworkMissingInformationItem['severity'] {
@@ -404,6 +386,7 @@ function networkSuggestedAction(item: NetworkObject, field: string) {
 }
 
 function isRackMountedAsset(asset: Asset) {
-  const text = `${asset.assetType} ${asset.brand} ${asset.model} ${asset.notes}`.toLowerCase()
-  return /\b(server|switch|firewall|router|nas|storage|ups|rack|appliance|fortigate|unifi switch)\b/.test(text)
+  if (asset.rackMounted !== undefined) return asset.rackMounted
+  // Notes are left out: "not rack-mounted" names a rack as well.
+  return /\b(server|switch|firewall|router|nas|storage|ups|rack|appliance|fortigate)\b/i.test(`${asset.assetType} ${asset.brand} ${asset.model}`)
 }

@@ -1,10 +1,24 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { ThemeContext, type ThemeContextValue } from './ThemeContext'
-import { applyTheme, persistMode, storedMode, type ResolvedTheme, type ThemeMode } from './theme'
+import {
+  applyMotion,
+  applyPresentation,
+  applyTheme,
+  persistMode,
+  storedMode,
+  storedMotion,
+  storedPresentation,
+  type MotionMode,
+  type PresentationMode,
+  type ResolvedTheme,
+  type ThemeMode,
+} from './theme'
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [mode, setModeState] = useState<ThemeMode>(storedMode)
   const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>(() => applyTheme(mode))
+  const [motion, setMotion] = useState<MotionMode>(() => applyMotion(storedMotion()))
+  const [presentation, setPresentation] = useState<PresentationMode>(() => applyPresentation(storedPresentation()))
 
   useEffect(() => {
     const media = window.matchMedia('(prefers-color-scheme: dark)')
@@ -26,7 +40,11 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       persistMode(nextMode)
       setModeState(nextMode)
     },
-  }), [mode, resolvedTheme])
+    motion,
+    toggleMotion: () => setMotion(applyMotion(motion === 'on' ? 'off' : 'on', true)),
+    presentation,
+    togglePresentation: () => setPresentation(applyPresentation(presentation === 'on' ? 'off' : 'on', true)),
+  }), [mode, resolvedTheme, motion, presentation])
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>
 }

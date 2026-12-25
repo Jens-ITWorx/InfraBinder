@@ -11,13 +11,25 @@ import type { SearchResult } from './workspaceTypes'
 const includes = (value: unknown, query: string) =>
   String(value ?? '').toLowerCase().includes(query.toLowerCase())
 
-export function searchWorkspace(data: InfraData, workspaceId: string, query: string): SearchResult[] {
-  const q = query.trim()
-  if (!q) return []
+/** MAC addresses are written with colons, dashes or dots; all of them find the same device. */
+const includesMac = (value: string | undefined, query: string) => {
+  const digits = query.replace(/[:.\s-]/g, '')
+  return digits.length >= 4 && /^[0-9a-f]+$/i.test(digits) && includes(value?.replace(/[:.\s-]/g, ''), digits)
+}
 
+export function searchWorkspace(data: InfraData, workspaceId: string, query: string): SearchResult[] {
+  return query.trim() ? matchRecords(data, workspaceId, query.trim()) : []
+}
+
+/** Every record search knows about, for searches that only use filters. */
+export function listWorkspaceRecords(data: InfraData, workspaceId: string) {
+  return matchRecords(data, workspaceId, '')
+}
+
+function matchRecords(data: InfraData, workspaceId: string, q: string): SearchResult[] {
   const assets = byWorkspace(data.assets, workspaceId)
     .filter((asset) =>
-      [asset.name, asset.assetTag, asset.ipAddress, asset.assetType, asset.model, asset.notes].some((value) => includes(value, q)),
+      [asset.name, asset.assetTag, asset.serialNumber, asset.ipAddress, asset.macAddress, asset.assetType, asset.brand, asset.model, asset.notes].some((value) => includes(value, q)) || includesMac(asset.macAddress, q),
     )
     .map((asset): SearchResult => ({
       id: asset.id,
@@ -33,7 +45,7 @@ export function searchWorkspace(data: InfraData, workspaceId: string, query: str
     }))
 
   const users = byWorkspace(data.users, workspaceId)
-    .filter((user) => [user.displayName, user.username, user.department, user.role, user.supportNotes].some((value) => includes(value, q)))
+    .filter((user) => [user.displayName, user.username, user.email, user.department, user.role, user.supportNotes].some((value) => includes(value, q)))
     .map((user): SearchResult => ({
       id: user.id,
       type: 'User',
@@ -84,8 +96,8 @@ export function searchWorkspace(data: InfraData, workspaceId: string, query: str
       id: issue.id,
       type: 'Known Issue',
       title: issue.title,
-      context: `${issue.status.replaceAll('_', ' ')} · last observed ${new Date(issue.lastObserved).toLocaleDateString()}`,
-      relations: issue.linkedObjectIds.map((id) => data.assets.find((asset) => asset.id === id)?.name ?? data.locations.find((location) => location.id === id)?.name ?? id),
+      context: `${issue.status.replaceAll('_', ' ')} · last observed ${issue.lastObserved ? new Date(issue.lastObserved).toLocaleDateString() : 'unknown'}`,
+      relations: issue.linkedObjectIds.map((id) => describeLinkedObject(data, id)),
     }))
 
   const sites = byWorkspace(data.sites, workspaceId)
@@ -169,7 +181,7 @@ export function searchWorkspace(data: InfraData, workspaceId: string, query: str
       item.macAddress,
       item.portLabel,
       item.notes,
-    ].some((value) => includes(value, q)))
+    ].some((value) => includes(value, q)) || includesMac(item.macAddress, q))
     .map((item): SearchResult => ({
       id: item.id,
       type: 'Network',
@@ -230,14 +242,7 @@ export function searchWorkspace(data: InfraData, workspaceId: string, query: str
       type: 'Capture Note',
       title: note.title ? `${note.title}: ${note.rawText.slice(0, 72)}` : note.rawText.slice(0, 72),
       context: `${note.captureType.replaceAll('_', ' ')} - ${note.status}`,
-      relations: note.linkedObjectIds.map((id) =>
-        data.assets.find((asset) => asset.id === id)?.name
-        ?? data.services.find((service) => service.id === id)?.name
-        ?? data.procedures.find((procedure) => procedure.id === id)?.title
-        ?? data.knownIssues.find((issue) => issue.id === id)?.title
-        ?? data.locations.find((location) => location.id === id)?.name
-        ?? id,
-      ),
+      relations: note.linkedObjectIds.map((id) => describeLinkedObject(data, id)),
     }))
 
   const attachments = byWorkspace(data.attachments ?? [], workspaceId)

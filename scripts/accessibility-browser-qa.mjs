@@ -77,7 +77,7 @@ async function verifyDialogs(page, failures) {
   await page.setViewportSize({ width: 390, height: 844 })
   await clickButton(page, 'Add')
   await page.getByRole('dialog', { name: 'Quick capture' }).waitFor({ state: 'visible', timeout: 10_000 })
-  failures.push(...await scanCurrentPage(page, 'quick capture dialog', '[role="dialog"]'))
+  failures.push(...await scanCurrentPage(page, 'quick capture dialog', 'dialog[open]'))
   await page.getByLabel('Close quick capture').click()
   await page.getByRole('dialog', { name: 'Quick capture' }).waitFor({ state: 'hidden', timeout: 10_000 })
 
@@ -85,7 +85,7 @@ async function verifyDialogs(page, failures) {
   await clickButton(page, 'Assets')
   await clickButton(page, 'Add')
   await page.getByRole('dialog', { name: 'Create asset' }).waitFor({ state: 'visible', timeout: 10_000 })
-  failures.push(...await scanCurrentPage(page, 'asset editor dialog', '[role="dialog"]'))
+  failures.push(...await scanCurrentPage(page, 'asset editor dialog', 'dialog[open]'))
   await clickButton(page, 'Cancel')
   await page.getByTestId('entity-editor-dialog').waitFor({ state: 'hidden', timeout: 10_000 })
 }
@@ -148,9 +148,9 @@ async function scanCurrentPage(page, contextLabel, rootSelector = '') {
       if (!nameFrom(element)) failures.push(`${label}: form control has no label: ${descriptor(element)}`)
     })
 
-    candidates('[role="dialog"]').forEach((element) => {
+    candidates('dialog, [role="dialog"]').forEach((element) => {
       if (!visible(element)) return
-      if (element.getAttribute('aria-modal') !== 'true') failures.push(`${label}: dialog missing aria-modal=true: ${descriptor(element)}`)
+      if (!element.matches('dialog:modal') && element.getAttribute('aria-modal') !== 'true') failures.push(`${label}: dialog missing aria-modal=true: ${descriptor(element)}`)
       if (!nameFrom(element)) failures.push(`${label}: dialog has no accessible name: ${descriptor(element)}`)
     })
 

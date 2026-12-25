@@ -1,4 +1,6 @@
 import type { AuditEvent, ReviewMetadata, ReviewStatus } from '../types'
+import { newRecordId } from './recordIds'
+import { redactSecretValues } from './secretPatterns'
 
 export type ReviewableEntity = ReviewMetadata & {
   id: string
@@ -36,19 +38,14 @@ export function getReviewState(entity: ReviewableEntity, now = new Date().toISOS
   if (entity.archivedAt) return { category: 'current' as const, label: 'Archived', note: 'Archived items are excluded from lifecycle review.' }
   if (!entity.lastReviewedAt) return { category: 'never_reviewed' as const, label: 'Never reviewed', note: 'This documentation has not been reviewed yet.' }
 
-  const reviewedAt = Date.parse(entity.lastReviewedAt)
-  const updatedAt = entity.updatedAt ? Date.parse(entity.updatedAt) : 0
-  if (updatedAt > reviewedAt) {
+  // A missed review stays missed: an edit does not replace it.
+  const daysUntilDue = entity.nextReviewAt ? Math.ceil((Date.parse(entity.nextReviewAt) - Date.parse(now)) / 86_400_000) : undefined
+  if (daysUntilDue !== undefined && daysUntilDue < 0) return { category: 'overdue' as const, label: 'Review overdue', note: 'Next review date has passed.' }
+
+  if (entity.updatedAt && Date.parse(entity.updatedAt) > Date.parse(entity.lastReviewedAt)) {
     return { category: 'recently_changed' as const, label: 'Review recommended', note: 'Recently updated after the last review.' }
   }
-
-  if (entity.nextReviewAt) {
-    const today = Date.parse(now)
-    const due = Date.parse(entity.nextReviewAt)
-    const daysUntilDue = Math.ceil((due - today) / 86_400_000)
-    if (daysUntilDue < 0) return { category: 'overdue' as const, label: 'Review overdue', note: 'Next review date has passed.' }
-    if (daysUntilDue <= dueSoonDays) return { category: 'due_soon' as const, label: 'Review due soon', note: 'Review is due soon.' }
-  }
+  if (daysUntilDue !== undefined && daysUntilDue <= dueSoonDays) return { category: 'due_soon' as const, label: 'Review due soon', note: 'Review is due soon.' }
 
   return { category: 'current' as const, label: 'Current', note: 'Documentation is within its review window.' }
 }
@@ -73,12 +70,12 @@ export function markNeedsReview<T extends ReviewableEntity>(entity: T, now = new
   }
 }
 
+/** Leaves `updatedAt` alone: the documentation itself did not change. */
 export function setReviewInterval<T extends ReviewableEntity>(entity: T, intervalDays: number, now = new Date().toISOString()): T {
   return {
     ...entity,
     reviewIntervalDays: intervalDays,
     nextReviewAt: entity.lastReviewedAt ? addDaysIso(entity.lastReviewedAt, intervalDays) : addDaysIso(now, intervalDays),
-    updatedAt: now,
   }
 }
 
@@ -111,14 +108,14 @@ export function buildReviewIssues(entities: ReviewableEntity[], now = new Date()
 export function appendAuditEvent(events: AuditEvent[], input: AuditEventInput, now = new Date().toISOString()): AuditEvent[] {
   return [
     {
-      id: `audit-${input.workspaceId}-${Date.parse(now) || Date.now()}-${events.length + 1}`,
+      id: newRecordId('audit', input.workspaceId),
       workspaceId: input.workspaceId,
       entityType: input.entityType,
       entityId: input.entityId,
       action: input.action,
       timestamp: now,
       actor: 'local user',
-      summary: sanitizeAuditSummary(input.summary),
+      summary: redactSecretValues(input.summary),
     },
     ...events,
   ]
@@ -145,8 +142,4 @@ function addDaysIso(value: string, days: number) {
   const date = new Date(value)
   date.setUTCDate(date.getUTCDate() + days)
   return date.toISOString()
-}
-
-function sanitizeAuditSummary(summary: string) {
-  return summary.replace(/\b(password|secret|token|api\s*key|apikey|private\s*key)\b/gi, '[redacted]')
 }

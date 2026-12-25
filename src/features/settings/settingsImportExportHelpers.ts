@@ -22,6 +22,7 @@ export function csvImportPlaceholder(profile: CsvImportProfile, importType: CsvI
   if (profile === 'uptime_kuma_monitors') return 'Name,Type,URL,Status,Interval,Description'
   if (importType === 'users') return 'displayName,username,department,role,email,site,location,supportNotes'
   if (importType === 'sites') return 'name,type,address,primaryContact,notes'
+  if (importType === 'locations') return 'name,site,type,floor,room,notes'
   if (importType === 'services') return 'name,purpose,criticality,owner,dependencies,escalation,notes'
   if (importType === 'vendors') return 'name,vendorType,website,supportUrl,supportEmail,supportPhone,accountReference,notes'
   return 'name,assetType,assetTag,serialNumber,ipAddress,notes'

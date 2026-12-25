@@ -13,6 +13,7 @@ import type { ImportExportMobileSection } from './settingsImportExportTypes'
 import { CsvMappingEditor } from './SettingsCsvMappingEditor'
 import { CsvPreviewSummary } from './SettingsCsvPreviewSummary'
 import type { CsvFieldDefinition } from './settingsCsvImportTypes'
+import { allowSameFileAgain } from '../../lib/browserFiles'
 
 export function CsvImportPanel({
   workspace,
@@ -50,7 +51,7 @@ export function CsvImportPanel({
   onCsvMappingClear: () => void
   onLoadCsvFile: (file: File | undefined) => void
   onSuggestCsvMapping: () => void
-  onUpdateCsvMapping: (targetField: string, sourceHeader: string) => void
+  onUpdateCsvMapping: (targetField: string, sourceHeader: string | undefined) => void
   onApplyCsv: () => void
 }) {
   return (
@@ -74,6 +75,7 @@ export function CsvImportPanel({
         <option value="assets">Assets</option>
         <option value="users">Users</option>
         <option value="sites">Sites</option>
+        <option value="locations">Locations</option>
         <option value="services">Services</option>
         <option value="vendors">Vendors</option>
       </select>
@@ -82,7 +84,7 @@ export function CsvImportPanel({
         <div>{csvImportProfileLabel(csvProfile)} maps into {csvImportTypeLabel(effectiveCsvImportType)} for {workspace.name} only.</div>
         <div>Use the mapping editor when source exports have unusual headers. Preview still validates duplicates, secrets and workspace scope before import.</div>
       </div>
-      <input aria-label="Select CSV or JSON source file" data-testid="csv-import-file-input" className="mt-3 block w-full text-xs text-slate-600 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-900 file:px-3 file:py-2 file:text-xs file:font-medium file:text-white" type="file" accept=".csv,.json,text/csv,application/json,text/plain" onChange={(event) => onLoadCsvFile(event.target.files?.[0])} />
+      <input aria-label="Select CSV or JSON source file" data-testid="csv-import-file-input" className="mt-3 block w-full text-xs text-slate-600 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-900 file:px-3 file:py-2 file:text-xs file:font-medium file:text-white" type="file" onClick={allowSameFileAgain} accept=".csv,.json,text/csv,application/json,text/plain" onChange={(event) => onLoadCsvFile(event.target.files?.[0])} />
       <textarea aria-label="CSV import content" data-testid="csv-import-textarea" className="input mt-3 min-h-28 font-mono text-xs" value={csvText} onChange={(event) => onCsvTextChange(event.target.value)} placeholder={csvImportPlaceholder(csvProfile, effectiveCsvImportType)} />
       {csvSourceHeaders.length > 0 && (
         <CsvMappingEditor

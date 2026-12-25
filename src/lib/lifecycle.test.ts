@@ -6,6 +6,7 @@ import {
   filterAuditEventsForWorkspace,
   getReviewState,
   markReviewed,
+  setReviewInterval,
 } from './lifecycle'
 
 const now = '2026-06-25T12:00:00.000Z'
@@ -58,12 +59,12 @@ describe('documentation lifecycle helpers', () => {
       entityType: 'Asset',
       entityId: 'asset-1',
       action: 'review',
-      summary: 'Asset LP-MAG-02 marked as reviewed with no secret payload',
+      summary: 'Asset LP-MAG-02 marked as reviewed, password: Welkom123!',
     }, now)
 
     expect(result).toHaveLength(1)
     expect(result[0].actor).toBe('local user')
-    expect(result[0].summary).toBe('Asset LP-MAG-02 marked as reviewed with no [redacted] payload')
+    expect(result[0].summary).toBe('Asset LP-MAG-02 marked as reviewed, password: [redacted]')
   })
 
   it('filters audit events by workspace scope', () => {
@@ -82,5 +83,24 @@ describe('documentation lifecycle helpers', () => {
     ], now)
 
     expect(issues.map((issue) => issue.entityId)).toEqual(['active'])
+  })
+
+  it('keeps a missed review overdue after an edit', () => {
+    const state = getReviewState({ ...baseAsset, lastReviewedAt: '2024-01-01T00:00:00.000Z', nextReviewAt: '2024-04-01T00:00:00.000Z', updatedAt: '2026-06-20T00:00:00.000Z' }, now)
+    expect(state.category).toBe('overdue')
+  })
+
+  it('leaves a reviewed record reviewed when its interval changes', () => {
+    const reviewed = setReviewInterval(markReviewed(baseAsset, now), 365, '2026-06-25T13:00:00.000Z')
+
+    expect(getReviewState(reviewed, '2026-06-25T14:00:00.000Z').category).toBe('current')
+    expect(reviewed.nextReviewAt).toBe('2027-06-25T12:00:00.000Z')
+  })
+
+  it('gives events of the same moment their own ids', () => {
+    const input = { workspaceId: 'ws-acme', entityType: 'Asset', entityId: 'asset-1', action: 'update' as const, summary: 'Asset saved' }
+    const one = appendAuditEvent([], input, now)[0]
+    const two = appendAuditEvent([], input, now)[0]
+    expect(one.id).not.toBe(two.id)
   })
 })

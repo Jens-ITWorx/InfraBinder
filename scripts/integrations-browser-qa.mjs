@@ -1,5 +1,5 @@
-import { clickButton, expectVisibleText, hasHorizontalOverflow, isReachable, resolveBrowserExecutable } from './browserQaHelpers.mjs'
-import { createBrowserQaSession, openSeededInfraBinder, assertNoConsoleErrors, openPrimaryWorkspace, openMobileNavigationItem } from './browserQaScenarios.mjs'
+import { awaitDownload, clickButton, expectVisibleText, hasHorizontalOverflow, isReachable, resolveBrowserExecutable } from './browserQaHelpers.mjs'
+import { assertNoConsoleErrors, createBrowserQaSession, openMobileNavigationItem, openPrimaryWorkspace, openSeededInfraBinder, switchWorkspace } from './browserQaScenarios.mjs'
 import { unzipSync, strFromU8 } from 'fflate'
 
 const baseUrl = process.env.QA_BASE_URL ?? 'http://127.0.0.1:5174/'
@@ -13,9 +13,7 @@ try {
   await openPrimaryWorkspace(page, null)
   await clickButton(page, 'Import / Export')
 
-  const templateDownloadPromise = page.waitForEvent('download', { timeout: 10_000 })
-  await page.getByTestId('download-csv-template-pack').click()
-  const templateDownload = await templateDownloadPromise
+  const templateDownload = await awaitDownload(page, () => page.getByTestId('download-csv-template-pack').click())
   const templatePath = await templateDownload.path()
   if (!templatePath) throw new Error('Template CSV pack download path unavailable.')
   const templateZip = unzipSync(await readDownload(templatePath))
@@ -23,9 +21,7 @@ try {
   assertZipText(templateZip, 'README.md', 'no customer data')
   if (Object.values(templateZip).some((content) => strFromU8(content).includes('LP-MAG-02'))) throw new Error('Template pack contains customer data.')
 
-  const workspaceDownloadPromise = page.waitForEvent('download', { timeout: 10_000 })
-  await page.getByTestId('download-workspace-csv-pack').click()
-  const workspaceDownload = await workspaceDownloadPromise
+  const workspaceDownload = await awaitDownload(page, () => page.getByTestId('download-workspace-csv-pack').click())
   const workspacePath = await workspaceDownload.path()
   if (!workspacePath) throw new Error('Workspace CSV pack download path unavailable.')
   const workspaceZip = unzipSync(await readDownload(workspacePath))
@@ -46,9 +42,7 @@ try {
   await page.getByPlaceholder('Search active workspace...').fill('QA CSV Import Scanner')
   await expectVisibleText(page, 'QA CSV Import Scanner')
   await clickButton(page, 'Import / Export')
-  const importedWorkspaceDownloadPromise = page.waitForEvent('download', { timeout: 10_000 })
-  await page.getByTestId('download-workspace-csv-pack').click()
-  const importedWorkspaceDownload = await importedWorkspaceDownloadPromise
+  const importedWorkspaceDownload = await awaitDownload(page, () => page.getByTestId('download-workspace-csv-pack').click())
   const importedWorkspacePath = await importedWorkspaceDownload.path()
   if (!importedWorkspacePath) throw new Error('Imported workspace CSV pack download path unavailable.')
   const importedWorkspaceZip = unzipSync(await readDownload(importedWorkspacePath))
@@ -68,6 +62,20 @@ try {
   await clickButton(page, 'Search')
   await page.getByPlaceholder('Search active workspace...').fill('QA Mapped Import Scanner')
   await expectVisibleText(page, 'QA Mapped Import Scanner')
+  await clickButton(page, 'Import / Export')
+  await page.getByTestId('csv-import-type').selectOption('locations')
+  await page.getByTestId('csv-import-textarea').fill([
+    'name,site,type,floor,room,notes',
+    'QA CSV Attic,Headquarters Geel,Storage,3,3.01,Imported by integration QA',
+    'QA CSV Lost Room,Atlantis,Storage,,,Has no known site',
+  ].join('\n'))
+  await expectVisibleText(page, 'Preview: 1 importable, 0 skipped, 1 errors')
+  await expectVisibleText(page, 'Site "Atlantis" is not documented in this workspace; a location needs one documented site.')
+  await page.getByTestId('csv-import-apply').click()
+  await expectVisibleText(page, 'CSV Locations import complete from Generic CSV: 1 imported, 0 skipped, 1 errors')
+  await clickButton(page, 'Search')
+  await page.getByPlaceholder('Search active workspace...').fill('QA CSV Attic')
+  await expectVisibleText(page, 'QA CSV Attic')
   await clickButton(page, 'Import / Export')
 
   await page.getByTestId('csv-import-profile').selectOption('snipe_it_assets')
@@ -116,11 +124,9 @@ try {
   await expectVisibleText(page, 'qa-json-monitor')
   await clickButton(page, 'Import / Export')
 
-  await page.locator('header select').selectOption('ws-nova')
+  await switchWorkspace(page, 'ws-nova')
   await clickButton(page, 'Import / Export')
-  const novaDownloadPromise = page.waitForEvent('download', { timeout: 10_000 })
-  await page.getByTestId('download-workspace-csv-pack').click()
-  const novaDownload = await novaDownloadPromise
+  const novaDownload = await awaitDownload(page, () => page.getByTestId('download-workspace-csv-pack').click())
   const novaPath = await novaDownload.path()
   if (!novaPath) throw new Error('Nova CSV pack download path unavailable.')
   const novaZip = unzipSync(await readDownload(novaPath))

@@ -1,11 +1,104 @@
 # Changelog
 
+All notable InfraBinder changes are tracked here. Workspace documentation is local-first; authenticated gateway state is stored transactionally.
+
 ## Unreleased
+
+### Data safety
+
+- Two open tabs no longer overwrite each other. Saves are merged per record, and a save that fails keeps its place in the status bar with a "Try again" button instead of disappearing.
+- Data that cannot be read is never replaced by sample data. InfraBinder stops, overwrites nothing and says what to do.
+- A rollback copy is now made before every import, CSV import, applied synchronization and sample restore. The copies live next to the data instead of in the 5 MB settings store.
+- Restoring a full backup brings back exactly that backup. "Merge" adds and updates records and reports what it kept; importing the same file twice adds nothing twice.
+- Deleting a record also deletes what belongs to it, such as the locations of a site, and the confirmation says so beforehand. Moving a location or rack moves the assets in it.
+- Pulling a synchronized workspace keeps the records that were changed in this browser, instead of replacing the whole workspace.
+- Attachment cleanup leaves files alone that a rollback copy still refers to, and storage details count files that are missing from this browser.
+
+### Everyday use
+
+- A click right after opening another page is no longer lost. The new page used to ignore clicks for about a quarter of a second.
+- A status message always stays for its full time. The timer of the previous message could remove it almost at once.
+
+### Client separation and secrets
+
+- Generated documents, packs, exports and the assistant only contain records of the chosen workspace. Links to records of another workspace are dropped on import and save.
+- Recognise secret values instead of the words around them: "the password is in 1Password" is accepted, "password: Winter2026!" is not. The same check covers every form, import, capture note, attachment description and export.
+- Signing out closes the workspace in every tab. Protected Homelab data leaves the browser at sign-out, after offering a copy, and as soon as an account loses access to it.
+
+### Offline and sign-in
+
+- Open your own workspaces when the gateway is unreachable, for up to 30 days after the last sign-in in that browser.
+- Every view of a release is stored for offline use during the first visit, not only the views you happened to open. Files of earlier releases are removed.
+
+### Tools
+
+- Rewrite document generation: every document type and scope has its own content, empty sections say what is missing, and printing works for every document. Regenerating shows the differences before it saves.
+- Apply custom templates with real workspace data, and generate documentation packs with only the chosen sections, also inside the network tables and gap lists. Documents of different templates for the same record are kept apart.
+- Import locations from CSV, with the site they belong to. The template and export packs have a file for them.
+- CSV import shows per row what will happen, recognises records that already exist, reports unknown names and columns, and reads back InfraBinder's own CSV exports without losses. For every field you choose the column to read, or not to import it. A network row that names a port nobody documented is imported without its cable, and says so.
+- Calculate IPv4 and IPv6 subnets, warn about overlapping ranges and addresses outside their subnet, and document a cable between a switch port and a patch port from both ends.
+- Search finds serial numbers, MAC addresses in any notation and mail addresses, can filter without a search term, and opens the record itself, including capture notes, documents, command snippets and archived records.
+- Turn a capture note into any supported record without losing its text, link or evidence.
+- Add tags to records in the editors, show notes on assets, licenses and contracts, and make every "Add info" button open the editor.
+- A review interval counts from the last review, overdue items come first, and licenses that need no renewal are no longer reported.
+
+### Interface
+
+- Dialogs, editors and the command palette use the browser's own modal dialog: the page behind them is inactive and focus returns to where it was. Closing an editor with unsaved changes asks first, and so does the Back button of the browser.
+- Editors only fill in a site, location, vendor or rack when there is one to choose from. "Add unit" uses the open rack, Enter adds an item to a list instead of saving the record, and an item you typed or picked but did not add is saved as well.
+- Opening a record from search or the command palette clears filters that would hide it, selects it once and then leaves your own selection alone.
+- The command palette keeps the chosen command in sight and announces it to screen readers.
+- A chosen attachment no longer moves along to the next record, and the same file can be chosen again after it was corrected.
+
+### Gateway
+
+- Malformed or oversized requests and storage errors return an error instead of stopping the gateway.
+- Guessing a password no longer locks the owner out: limits apply per address, and `TRUSTED_PROXY_RANGES` decides which proxies may report that address. By default that is only a proxy on the same Docker host.
+- Outsiders can no longer push the events of an account out of the security log.
+- Bind Entra accounts to their object id at the first sign-in, so a reassigned mail address does not open somebody else's account. A new password hash in the environment replaces a password set in the interface.
+- Manage synchronized copies: choose between shared copies, change or remove members, and delete a server copy. Limits per account are set with the `SYNC_*` variables.
+- Restore includes changes from the write-ahead log in its safety copy and refuses to run while the gateway uses the database. SQLite schema 6.
+
+### Deployment
+
+- The release executor rolls back on any interruption after the gateway stopped, and `prune` removes old releases while it keeps the running one and its rollback target.
+- The release executor can also back up a gateway that closed its database cleanly. Without this the release after this one, and any rollback, would stop at the backup.
+- The container stops when the gateway cannot be kept running, so Docker restarts it. Container logs are limited in size.
+- Upgrades start with an explicit verified backup step. Older snapshots are removed (`PREDEPLOY_BACKUP_KEEP`).
+- HSTS no longer covers subdomains. The Unraid template has its data volume and required settings, and the image build supports ARM64.
+- `npm run verify` and both CI workflows include every gate, the release executor tests and an image smoke test. Browser checks fail when no browser is available instead of being skipped.
+
+### Interface refresh
+
+- Give the interface a cinematic finish: Red Hat Display for titles and figures, a deeper ink base, title plates with a light streak in the page colour, and frames with a lit edge and soft depth. The overview opens with a health dial and a relationship map drawn on a blueprint grid, with beams in the colours of the layers they connect.
+- Keep the selected command palette result readable in the dark theme, and refresh the README screenshots for the new interface. Release deployments now wait for the gateway to stop before checking its state volume.
+- Fix mobile overview clipping, review filters and duplicate network counts. Scale health by coverage and make review rows searchable and actionable.
+- Add workspace pinning, sorting, compact cards, direct backup access and deferred application loading.
 
 - License InfraBinder under the GNU Affero General Public License v3.0.
 - Reorganize the documentation into operations, reference, design and history sections with a documentation index.
 - Remove internal planning documents and AI assistant instruction files; the public-release check now rejects them.
 - Move the permanent demo and Homelab product requirements into the contributing guide.
+- Redesign the interface as "Archive & signal": a deep graphite base with a copper focus accent and a cyan system accent, hairline frames, numbered sections and a dark theme by default. The light theme remains available.
+- Replace the overview with a relationship map of the real chain (Capture → Sites → Locations → Assets → Services → Procedures, with Network, Vendors and Known issues). It adds focus lenses on keys 1–5, a node and lens inspector, and `Esc` to close.
+- Derive every attention count from a single attention model, so the overview, navigation counts, status strip and lenses always add up. Remove the hard-coded Known Issues quality score and align renewal, review and integrity counts with their summaries.
+- Add a fixed status strip with workspace state, health and backup status, save messages, and switches for motion, presentation mode and theme. The navigation rail can be collapsed. On pages outside a workspace the strip names the workspace its figures belong to.
+- Open records straight from the overview: lens and inspector rows link to the record, and link rows in a layer inspector jump to the neighbouring layer. The map now carries a line legend, and an empty workspace shows its first steps inside the map.
+- Show the computed attention total and health on every workspace card instead of only the free-text note.
+- Score user records for documentation quality like the other record types, and show "—" instead of a percentage for a workspace without records.
+- Build the attention model once per change and share it with the overview. The integrity scan is cached per data snapshot and site and location coverage is indexed, so a workspace with several hundred assets recalculates in about a tenth of the time.
+- Turn the summaries of the review queue (renamed from Missing Information to match the navigation), capture inbox, settings and vendors into one signal strip each. Review items are ordered by urgency, critical gaps come first and each gap card has a single "Open" action.
+- Give every record family a muted colour of its own: sage for places, steel blue for assets, lavender for network, mauve for services, moss for knowledge and sand for people and vendors. The colour and icon return in the navigation, page titles, relationship map, list rows, review queue, search results and linked-record labels. Copper stays for actions, cyan for "in order", amber and red only for findings.
+- Move the base from near-black to slate graphite with clearer surface layers, and the light theme from cream to neutral paper.
+- Open the navigation groups by default (Tools & Settings opens when needed), drop the group numbers and keep every page reachable in the icon-only rail.
+- Show what each finding on the overview means: each check gets an icon, its explanation and a direct link. The health badge carries a small meter, and map layers show their icon and colour.
+- Read labels in the text face instead of monospace capitals; monospace stays for addresses, serials and codes. Record facts sit on hairlines instead of a box per value, and the list header no longer shows an icon that looked clickable but did nothing.
+- Mark selected tabs and list rows in the colour of the page instead of a filled block.
+- Add motion that respects the motion switch and reduced-motion settings: view transitions between pages, slide-in and slide-out of the activity drawer, inspectors that rise in, counting figures that flash once on change, a lens wave along the chain, corner accents that draw in and a gradual ambient glow when the system state changes. With motion off, every animation jumps straight to its end state.
+- Add crosshairs to the bar, stacked and dial charts, and loading skeletons in the shape of the view that is loading.
+- Keep keyboard focus inside the activity drawer, and show how many of the recorded changes it lists.
+- Add a next-step action to empty asset, service, procedure, known-issue, rack, vendor, license and contract lists.
+- Remove the previous dashboard panels, signal map, topology illustration and intelligence banner, together with about 120 CSS rules nothing used any more.
 
 ## 2.16.0 - Workspace and gateway readiness
 
@@ -33,10 +126,6 @@
 - Make SQLite restore remove stale WAL/SHM sidecars, preventing post-backup changes from replaying after restore.
 - Replace popup-based Entra authentication with a full-page redirect/callback flow and cover login, tenant validation, refresh persistence, logout and re-login.
 - Generalize Unraid, persistence, backup/restore, TLS, proxy, security and performance guidance for self-hosted operators.
-
-All notable InfraBinder changes are tracked here. Workspace documentation is local-first; authenticated gateway state is stored transactionally.
-
-## Unreleased
 
 ## 2.15.1 - Runtime Hardening
 

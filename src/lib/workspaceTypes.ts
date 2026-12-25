@@ -17,7 +17,7 @@ export interface MissingInformationItem {
   severity: 'critical' | 'important' | 'low'
   objectId: string
   objectName: string
-  objectType: 'Asset' | 'Service' | 'Procedure' | 'Site' | 'Location' | 'Vendor' | 'License' | 'Contract' | 'Network' | 'Rack'
+  objectType: 'Asset' | 'Service' | 'Procedure' | 'Site' | 'Location' | 'Vendor' | 'License' | 'Contract' | 'Network'
   field: string
   impact: string
   suggestedAction: string

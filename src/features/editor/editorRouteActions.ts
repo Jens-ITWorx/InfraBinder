@@ -51,7 +51,7 @@ export function buildEditorRouteActions({ setEditor }: EditorRouteActionOptions)
     editIpAddressRecord: (record: IpAddressRecord) => setEditor({ type: 'ipAddressRecord', mode: 'edit', item: record }),
     createRack: () => setEditor({ type: 'rack', mode: 'create' }),
     editRack: (rack: Rack) => setEditor({ type: 'rack', mode: 'edit', item: rack }),
-    createRackUnit: () => setEditor({ type: 'rackUnit', mode: 'create' }),
+    createRackUnit: (rackId?: string) => setEditor({ type: 'rackUnit', mode: 'create', rackId }),
     editRackUnit: (unit: RackUnit) => setEditor({ type: 'rackUnit', mode: 'edit', item: unit }),
   }
 }

@@ -17,6 +17,10 @@ function getJwks() {
   return jwks
 }
 
+/**
+ * `preferred_username` can be changed and reassigned by the tenant, so it only
+ * selects the account at the first sign-in. See `resolveEntraAccount`.
+ */
 function extractEmail(payload: JWTPayload): string {
   const candidate =
     (payload.preferred_username as string | undefined) ??
@@ -45,12 +49,16 @@ export async function verifyEntraToken(idToken: string): Promise<EntraClaims> {
 
   const email = extractEmail(payload)
   if (!email) throw new Error('Token does not contain an email/username claim')
+  // `oid` is the same for every application in the tenant. `sub` is stable too,
+  // but only for this app registration. An address is neither, so it is no fallback.
+  const oid = String(payload.oid ?? payload.sub ?? '')
+  if (!oid) throw new Error('Token does not contain a stable user identifier')
 
   return {
     email,
     name: String(payload.name ?? email),
     tenantId: tid,
-    oid: String(payload.oid ?? payload.sub ?? email),
+    oid,
     mfa: Array.isArray(payload.amr) && payload.amr.includes('mfa'),
   }
 }

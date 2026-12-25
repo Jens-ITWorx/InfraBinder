@@ -39,7 +39,7 @@ export function CommandSnippetList({
             </div>
           </div>
           {snippet.riskLevel === 'high' && <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">High risk: review before copying into any administrative shell.</div>}
-          <pre className="mt-3 max-h-44 overflow-auto rounded-lg border border-slate-200 bg-slate-950 p-3 text-xs text-slate-100"><code>{snippet.command}</code></pre>
+          <pre className="mt-3 max-h-44 overflow-auto rounded-lg border border-slate-200 bg-black p-3 text-xs text-slate-800"><code>{snippet.command}</code></pre>
           <div className="mt-3 grid gap-2 md:grid-cols-2">
             <RelationGroup title="Procedures" items={snippet.relatedProcedureIds.map((id) => data.procedures.find((procedure) => procedure.id === id)?.title ?? id)} tone="indigo" />
             <RelationGroup title="Services" items={snippet.relatedServiceIds.map((id) => data.services.find((service) => service.id === id)?.name ?? id)} tone="blue" />

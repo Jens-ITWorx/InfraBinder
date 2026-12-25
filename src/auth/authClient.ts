@@ -53,9 +53,23 @@ const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.repl
 
 export class AuthError extends Error {
   status: number
-  constructor(message: string, status: number) {
+  /** Machine-readable reason, such as VERSION_CONFLICT. */
+  code?: string
+  retryAfter?: number
+  constructor(message: string, status: number, body: { code?: unknown; retryAfter?: unknown } = {}) {
     super(message)
     this.status = status
+    if (typeof body.code === 'string') this.code = body.code
+    if (typeof body.retryAfter === 'number') this.retryAfter = body.retryAfter
+  }
+}
+
+function parseBody(text: string): Record<string, unknown> & { error?: string; code?: unknown; retryAfter?: unknown } | null {
+  if (!text) return {}
+  try {
+    return JSON.parse(text)
+  } catch {
+    return null
   }
 }
 
@@ -65,11 +79,12 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     headers: { 'Content-Type': 'application/json', ...(init.headers ?? {}) },
     ...init,
   })
-  const text = await response.text()
-  const body = text ? JSON.parse(text) : {}
+  const body = parseBody(await response.text())
   if (!response.ok) {
-    throw new AuthError(body?.error ?? `Request failed (${response.status})`, response.status)
+    throw new AuthError(body?.error ?? `Request failed (${response.status})`, response.status, body ?? {})
   }
+  // A proxy can answer 200 with its own page; that is not the gateway.
+  if (!body) throw new AuthError('The gateway sent an unreadable answer', 502)
   return body as T
 }
 
@@ -151,20 +166,36 @@ export function rotateApiKey(id: string): Promise<{ key: ApiKey; secret: string;
   return request(`/profile/api-keys/${id}/rotate`, { method: 'POST' })
 }
 
-export function fetchSyncedWorkspaces(): Promise<{ workspaces: Array<Omit<SyncedWorkspace, 'encryptedPayload'>> }> {
+export type SyncedWorkspaceEntry = Omit<SyncedWorkspace, 'encryptedPayload'> & { own: boolean }
+export type SyncQuota = { workspaces: number; bytes: number; maxWorkspaces: number; maxBytes: number }
+
+/** Copies of one workspace id can exist in several organizations, so every call names one; `own` creates a copy of your own. */
+function syncPath(workspaceId: string, organizationId: string, suffix = '') {
+  return `/sync/workspaces/${encodeURIComponent(workspaceId)}${suffix}?organizationId=${encodeURIComponent(organizationId)}`
+}
+
+function memberPath(organizationId: string, email: string) {
+  return `/sync/organizations/${encodeURIComponent(organizationId)}/members/${encodeURIComponent(email)}`
+}
+
+export function fetchSyncedWorkspaces(): Promise<{ workspaces: SyncedWorkspaceEntry[]; quota: SyncQuota }> {
   return request('/sync/workspaces')
 }
 
-export function fetchSyncedWorkspace(workspaceId: string): Promise<{ workspace: SyncedWorkspace }> {
-  return request(`/sync/workspaces/${encodeURIComponent(workspaceId)}`)
+export function fetchSyncedWorkspace(workspaceId: string, organizationId: string): Promise<{ workspace: SyncedWorkspace }> {
+  return request(syncPath(workspaceId, organizationId))
 }
 
-export function saveSyncedWorkspace(workspaceId: string, input: { name: string; encryptedPayload: string; checksum: string; baseVersion: number }): Promise<{ workspace: SyncedWorkspace }> {
-  return request(`/sync/workspaces/${encodeURIComponent(workspaceId)}`, { method: 'PUT', body: JSON.stringify(input) })
+export function saveSyncedWorkspace(workspaceId: string, organizationId: string, input: { name: string; encryptedPayload: string; checksum: string; baseVersion: number }): Promise<{ workspace: SyncedWorkspace }> {
+  return request(syncPath(workspaceId, organizationId), { method: 'PUT', body: JSON.stringify(input) })
 }
 
-export function fetchWorkspaceSyncEvents(workspaceId: string): Promise<{ events: Array<{ id: string; version: number; actorEmail: string; action: string; occurredAt: string; detail: Record<string, unknown> }> }> {
-  return request(`/sync/workspaces/${encodeURIComponent(workspaceId)}/events`)
+export function deleteSyncedWorkspace(workspaceId: string, organizationId: string): Promise<{ status: 'deleted' }> {
+  return request(syncPath(workspaceId, organizationId), { method: 'DELETE' })
+}
+
+export function fetchWorkspaceSyncEvents(workspaceId: string, organizationId: string): Promise<{ events: Array<{ id: string; version: number; actorEmail: string; action: string; occurredAt: string; detail: Record<string, unknown> }> }> {
+  return request(syncPath(workspaceId, organizationId, '/events'))
 }
 
 export function fetchOrganizationMembers(organizationId: string): Promise<{ members: Array<{ email: string; role: SyncedWorkspace['role']; createdAt: string; updatedAt: string }> }> {
@@ -172,5 +203,9 @@ export function fetchOrganizationMembers(organizationId: string): Promise<{ memb
 }
 
 export function setOrganizationMemberRole(organizationId: string, email: string, role: SyncedWorkspace['role']): Promise<{ status: 'updated' }> {
-  return request(`/sync/organizations/${encodeURIComponent(organizationId)}/members/${encodeURIComponent(email)}`, { method: 'PUT', body: JSON.stringify({ role }) })
+  return request(memberPath(organizationId, email), { method: 'PUT', body: JSON.stringify({ role }) })
+}
+
+export function removeOrganizationMember(organizationId: string, email: string): Promise<{ status: 'removed' }> {
+  return request(memberPath(organizationId, email), { method: 'DELETE' })
 }

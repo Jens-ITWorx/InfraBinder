@@ -74,27 +74,31 @@ export function loadAppSettings(scope = currentBrowserStorageScope()): AppSettin
   if (typeof localStorage === 'undefined') return defaultAppSettings
   try {
     const stored = localStorage.getItem(scopedStorageName(SETTINGS_STORAGE_KEY, scope))
-    const settings = normalizeAppSettings(stored ? JSON.parse(stored) as Partial<AppSettings> : {})
-    return settingsForScope(settings, scope)
+    return normalizeAppSettings({ ...(stored ? JSON.parse(stored) as Partial<AppSettings> : {}), importSnapshots: [] })
   } catch {
     return defaultAppSettings
   }
 }
 
-export function settingsForScope(settings: AppSettings, scope: BrowserStorageScope): AppSettings {
-  if (scope === 'homelab' || !settings.importSnapshots.length) return settings
-  return {
-    ...settings,
-    importSnapshots: settings.importSnapshots.map((snapshot) => {
-      const payload = purgeWorkspaceData(normalizeInfraData(snapshot.payload), 'ws-homelab')
-      return { ...snapshot, payload, workspaceCount: payload.workspaces.length, objectCount: countStoredObjects(payload) }
-    }),
-  }
+/** Leaves restricted Homelab records out of snapshots that move to another account. */
+export function snapshotsForScope(snapshots: ImportRollbackSnapshot[], scope: BrowserStorageScope): ImportRollbackSnapshot[] {
+  if (scope === 'homelab') return snapshots
+  return snapshots.map((snapshot) => {
+    const payload = purgeWorkspaceData(normalizeInfraData(snapshot.payload), 'ws-homelab')
+    return { ...snapshot, payload, workspaceCount: payload.workspaces.length, objectCount: countStoredObjects(payload) }
+  })
 }
 
+/** Snapshots are stored apart, see importSnapshotStore. Returns whether the browser accepted the write. */
 export function saveAppSettings(settings: AppSettings, scope = currentBrowserStorageScope()) {
-  if (typeof localStorage === 'undefined') return
-  localStorage.setItem(scopedStorageName(SETTINGS_STORAGE_KEY, scope), JSON.stringify(normalizeAppSettings(settings)))
+  if (typeof localStorage === 'undefined') return false
+  try {
+    const { importSnapshots: _importSnapshots, ...stored } = normalizeAppSettings(settings)
+    localStorage.setItem(scopedStorageName(SETTINGS_STORAGE_KEY, scope), JSON.stringify(stored))
+    return true
+  } catch {
+    return false
+  }
 }
 
 export function detectStorageMode(): StorageModeLabel {

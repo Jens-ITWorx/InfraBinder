@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -54,8 +54,36 @@ it('restores the prior SQLite state from a predeploy snapshot', () => {
     } finally {
       restored.close()
     }
-    expect(JSON.parse(runNode('--import', 'tsx', 'src/cli.ts', 'health'))).toMatchObject({ ready: true, driver: 'sqlite', schemaVersion: 5 })
+    expect(JSON.parse(runNode('--import', 'tsx', 'src/cli.ts', 'health'))).toMatchObject({ ready: true, driver: 'sqlite', schemaVersion: 6 })
   } finally {
     rmSync(stateDir, { recursive: true, force: true })
   }
 }, 120_000)
+
+it('keeps the newest snapshots and never touches other backups', () => {
+  const stateDir = mkdtempSync(join(tmpdir(), 'infrabinder-predeploy-'))
+  const backupDirectory = join(stateDir, 'backups')
+  const run = (env: Record<string, string>) => execFileSync(process.execPath, ['src/predeploy-backup.mjs'], {
+    cwd: serverDirectory, encoding: 'utf8', env: { ...process.env, STATE_DIR: stateDir, RELEASE_ID: 'new', ...env },
+  })
+  try {
+    const live = new DatabaseSync(join(stateDir, 'infrabinder.sqlite'))
+    live.exec("CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL); INSERT INTO schema_migrations VALUES (6, '')")
+    live.close()
+    mkdirSync(backupDirectory)
+    // The release id sorts before the date in a file name, so age has to come from the date.
+    const older = ['predeploy-zzz-20260101T000000Z-1.sqlite', 'predeploy-aaa-20260301T000000Z-1.sqlite', 'predeploy-mmm-20260201T000000Z-1.sqlite']
+    const manual = ['infrabinder-20250101-0000.sqlite', 'predeploy-notes.txt']
+    for (const name of [...older, ...manual]) writeFileSync(join(backupDirectory, name), '')
+
+    run({ PREDEPLOY_BACKUP_KEEP: '0' })
+    expect(readdirSync(backupDirectory)).toHaveLength(6)
+    expect(run({ PREDEPLOY_BACKUP_KEEP: '3' })).toContain('removed 2 older snapshot(s)')
+    const kept = readdirSync(backupDirectory)
+    expect(kept).toEqual(expect.arrayContaining([older[1], ...manual]))
+    expect(kept.filter((name) => name.startsWith('predeploy-new-'))).toHaveLength(2)
+    expect(kept).toHaveLength(5)
+  } finally {
+    rmSync(stateDir, { recursive: true, force: true })
+  }
+}, 60_000)

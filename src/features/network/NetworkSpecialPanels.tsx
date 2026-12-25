@@ -74,7 +74,7 @@ export function NetworkRackLayoutContent({
   onEditRack: (rack: Rack) => void
   onArchiveRack: (rack: Rack) => void
   onDeleteRack: (rack: Rack) => void
-  onCreateRackUnit: () => void
+  onCreateRackUnit: (rackId: string) => void
   onEditRackUnit: (unit: RackUnit) => void
   onArchiveRackUnit: (unit: RackUnit) => void
   rackLifecycle: LifecycleHandlers<Rack>
@@ -97,7 +97,7 @@ export function NetworkRackLayoutContent({
       onArchiveRackUnit={onArchiveRackUnit}
       lifecycle={rackLifecycle}
       attachmentHandlers={attachmentHandlers}
-      focusRackId={objectFocus?.objectType === 'Rack' ? objectFocus.objectId : undefined}
+      objectFocus={objectFocus}
     />
   )
 }

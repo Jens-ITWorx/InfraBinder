@@ -1,13 +1,14 @@
 import { useState } from 'react'
 import { SelectInput, TextAreaInput, TextInput } from '../../components/forms/FormControls'
-import { hasValidationErrors, validateWorkspaceDraft, type FormValidationResult } from '../../lib/forms'
+import { mayStore, validateWorkspaceDraft, type FormValidationResult } from '../../lib/forms'
 import type { Workspace } from '../../types'
+import { newRecordId } from '../../lib/recordIds'
 import { FormShell } from './EditorFormShell'
 
 export function WorkspaceForm({ mode, item, onClose, onSave }: { mode: 'create' | 'edit'; item?: Workspace; onClose: () => void; onSave: (workspace: Workspace) => void }) {
   const now = new Date().toISOString()
   const [draft, setDraft] = useState<Workspace>(() => item ?? {
-    id: `ws-local-${Date.now()}`,
+    id: newRecordId('ws', 'local'),
     name: '',
     type: 'customer',
     description: '',
@@ -21,7 +22,7 @@ export function WorkspaceForm({ mode, item, onClose, onSave }: { mode: 'create' 
   const submit = () => {
     const result = validateWorkspaceDraft(draft)
     setValidation(result)
-    if (hasValidationErrors(result)) return
+    if (!mayStore(result, validation)) return
     onSave({ ...draft, name: draft.name.trim(), updatedAt: new Date().toISOString() })
   }
   return (

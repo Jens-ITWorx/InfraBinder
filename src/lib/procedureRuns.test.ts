@@ -37,13 +37,14 @@ describe('procedure runs', () => {
     expect(updated.steps[0].status).toBe('done')
     expect(updated.steps[0].completedAt).toBe('2026-06-28T08:05:00.000Z')
     expect(updated.steps[0].notes).toBe('Queue is clear after retry.')
-    expect(() => updateProcedureRunStep(run, stepId, { notes: 'temporary password copied' })).toThrow(/Remove password/)
+    expect(() => updateProcedureRunStep(run, stepId, { notes: 'temporary password: Winter2026!' })).toThrow(/Remove password/)
+    expect(updateProcedureRunStep(run, stepId, { notes: 'Password reset sent by mail' }).steps[0].notes).toBe('Password reset sent by mail')
   })
 
   it('completes a run with verification notes and exports a useful Markdown run report', () => {
     const data = createSeedData()
     const run = startProcedureRun(data, data.procedures[0].id, '2026-06-28T08:00:00.000Z')
-    const withDoneStep = updateProcedureRunStep(run, run.steps[0].stepId, { status: 'done', notes: 'Completed safely.' }, '2026-06-28T08:05:00.000Z')
+    const withDoneStep = run.steps.reduce((current, step) => updateProcedureRunStep(current, step.stepId, { status: 'done', notes: 'Completed safely.' }, '2026-06-28T08:05:00.000Z'), run)
 
     const completed = completeProcedureRun(withDoneStep, 'Verification passed with a test print.', '2026-06-28T08:10:00.000Z')
     const markdown = buildProcedureRunMarkdown(data, completed)
@@ -56,6 +57,26 @@ describe('procedure runs', () => {
     expect(markdown).toContain('Status: completed')
     expect(markdown).toContain('- Step 1')
     expect(markdown).toContain('Completed safely.')
+  })
+
+  it('needs a result for every step, or a confirmation that is kept with the run', () => {
+    const data = createSeedData()
+    const run = startProcedureRun(data, data.procedures[0].id, '2026-06-28T08:00:00.000Z')
+    expect(() => completeProcedureRun(run, 'Looks fine')).toThrow(/Mark every step/)
+    const [first, ...rest] = run.steps
+    const mixed = [first, ...rest].reduce((current, step, index) => updateProcedureRunStep(current, step.stepId, { status: (['done', 'skipped', 'failed'] as const)[index % 3] }), run)
+    expect(completeProcedureRun(mixed).confirmedOpenStepIds).toBeUndefined()
+
+    const partly = updateProcedureRunStep(run, first.stepId, { status: 'done' })
+    const completed = completeProcedureRun(partly, '', '2026-06-28T08:10:00.000Z', true)
+    expect(completed.confirmedOpenStepIds).toEqual(rest.map((step) => step.stepId))
+    expect(buildProcedureRunMarkdown(data, completed)).toContain(`Completed with ${rest.length} open steps, confirmed by local user`)
+  })
+
+  it('gives two runs started in the same millisecond their own id', () => {
+    const data = createSeedData()
+    const start = () => startProcedureRun(data, data.procedures[0].id, '2026-06-28T08:00:00.000Z').id
+    expect(start()).not.toBe(start())
   })
 
   it('filters runs by workspace and excludes archived runs by default', () => {

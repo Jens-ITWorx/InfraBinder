@@ -7,6 +7,7 @@ import {
   loadAttachmentBlobDataUrl,
   saveAttachmentFileBlob,
 } from '../../lib/attachmentBlobStore'
+import { newRecordId } from '../../lib/recordIds'
 import type { AuditEventInput } from '../../lib/lifecycle'
 import type { LocalFirstData } from '../../types/dataContracts'
 import type {
@@ -39,7 +40,7 @@ export function buildAttachmentHandlers({
 }: AttachmentActionOptions): AttachmentHandlers {
   const createAttachment = (input: AttachmentInput) => {
     const now = new Date().toISOString()
-    const id = `att-${Date.now()}`
+    const id = newRecordId('att', activeWorkspace.id)
     saveAttachmentFileBlob(id, input.file).then((record) => {
       const draft: Attachment = {
         id,

@@ -44,7 +44,26 @@ type RelationTarget = {
   archivedById: Set<string>
 }
 
+// The scan depends only on the data snapshot (`now` is just the report stamp), so every
+// workspace health check on the same snapshot reuses one scan.
+const scanCache = new WeakMap<LocalFirstData, DataIntegrityIssue[]>()
+
 export function scanDataIntegrity(data: LocalFirstData, now = new Date().toISOString()): DataIntegrityReport {
+  const cached = scanCache.get(data)
+  const items = cached ? [...cached] : runIntegrityChecks(data)
+  if (!cached) scanCache.set(data, [...items])
+  return {
+    generatedAt: now,
+    items,
+    counts: {
+      critical: items.filter((item) => item.severity === 'critical').length,
+      warning: items.filter((item) => item.severity === 'warning').length,
+      info: items.filter((item) => item.severity === 'info').length,
+    },
+  }
+}
+
+function runIntegrityChecks(data: LocalFirstData): DataIntegrityIssue[] {
   const items: DataIntegrityIssue[] = []
   const relationTargets = buildRelationTargets(data)
 
@@ -58,16 +77,7 @@ export function scanDataIntegrity(data: LocalFirstData, now = new Date().toISOSt
   checkAttachments(data, relationTargets, items)
   checkTemplates(data, items)
   checkDocuments(data, relationTargets, items)
-
-  return {
-    generatedAt: now,
-    items,
-    counts: {
-      critical: items.filter((item) => item.severity === 'critical').length,
-      warning: items.filter((item) => item.severity === 'warning').length,
-      info: items.filter((item) => item.severity === 'info').length,
-    },
-  }
+  return items
 }
 
 export function buildDataIntegrityReportMarkdown(report: DataIntegrityReport, now = report.generatedAt) {

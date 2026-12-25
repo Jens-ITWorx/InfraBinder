@@ -1,5 +1,5 @@
 import { clickButton, expectVisibleText, hasHorizontalOverflow, isReachable, resolveBrowserExecutable } from './browserQaHelpers.mjs'
-import { createBrowserQaSession, openSeededInfraBinder, assertNoConsoleErrors, openPrimaryWorkspace } from './browserQaScenarios.mjs'
+import { assertNoConsoleErrors, createBrowserQaSession, openPrimaryWorkspace, openSeededInfraBinder, switchWorkspace } from './browserQaScenarios.mjs'
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -46,7 +46,7 @@ try {
   await page.getByPlaceholder('Search active workspace...').fill('field-photo.png')
   await expectVisibleText(page, 'field-photo.png')
 
-  await page.locator('header select').selectOption('ws-nova')
+  await switchWorkspace(page, 'ws-nova')
   await page.getByTestId('nav-field-mode').click()
   await page.getByTestId('field-mode-search').fill('LP-MAG-02')
   await expectVisibleText(page, 'No matching assets in this workspace.')

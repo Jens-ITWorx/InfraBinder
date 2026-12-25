@@ -3,18 +3,21 @@ import type { ScopedWorkspaceData } from '../../types/appContracts'
 import type { Rack, Workspace } from '../../types'
 import type { LocalFirstData } from '../../types/dataContracts'
 import { SelectInput, TextAreaInput, TextInput } from '../../components/forms/FormControls'
-import { hasValidationErrors, type FormValidationResult } from '../../lib/forms'
+import { mayStore, type FormValidationResult } from '../../lib/forms'
 import { validateRackDraft } from '../../lib/networkValidation'
 import { getSiteName } from '../../lib/workspaceSelectors'
+import { newRecordId } from '../../lib/recordIds'
 import { FormShell } from './EditorFormShell'
+import { onlyId } from './formDefaults'
+import { TagField } from './TagField'
 
 export function RackForm({ mode, item, workspace, data, scoped, onClose, onSave }: { mode: 'create' | 'edit'; item?: Rack; workspace: Workspace; data: LocalFirstData; scoped: ScopedWorkspaceData; onClose: () => void; onSave: (rack: Rack) => void }) {
   const now = new Date().toISOString()
   const [draft, setDraft] = useState<Rack>(() => item ?? {
-    id: `rack-${workspace.id}-${Date.now()}`,
+    id: newRecordId('rack', workspace.id),
     workspaceId: workspace.id,
-    siteId: scoped.sites[0]?.id ?? '',
-    locationId: scoped.locations[0]?.id ?? '',
+    siteId: onlyId(scoped.sites),
+    locationId: onlyId(scoped.locations),
     name: '',
     heightU: 42,
     notes: '',
@@ -26,8 +29,7 @@ export function RackForm({ mode, item, workspace, data, scoped, onClose, onSave 
   const submit = () => {
     const result = validateRackDraft(draft, data, workspace.id) as FormValidationResult<Partial<Rack>>
     setValidation(result)
-    if (hasValidationErrors(result)) return
-    if (Object.keys(result.warnings).length && JSON.stringify(validation?.warnings ?? {}) !== JSON.stringify(result.warnings)) return
+    if (!mayStore(result, validation)) return
     onSave({ ...draft, ...result.value, updatedAt: new Date().toISOString() } as Rack)
   }
 
@@ -39,6 +41,7 @@ export function RackForm({ mode, item, workspace, data, scoped, onClose, onSave 
         <SelectInput label="Site" value={draft.siteId} error={validation?.errors.siteId} onChange={(siteId) => setDraft({ ...draft, siteId })} options={[['', 'No site linked'], ...scoped.sites.map((site) => [site.id, site.name] as [string, string])]} />
         <SelectInput label="Location" value={draft.locationId} error={validation?.errors.locationId} onChange={(locationId) => setDraft({ ...draft, locationId })} options={[['', 'No location linked'], ...scoped.locations.map((location) => [location.id, `${location.name} (${getSiteName(data, location.siteId)})`] as [string, string])]} />
       </div>
+      <TagField tags={scoped.tags} value={draft.tagIds} onChange={(tagIds) => setDraft({ ...draft, tagIds })} />
       <TextAreaInput label="Notes" value={draft.notes} error={validation?.errors.notes} onChange={(notes) => setDraft({ ...draft, notes })} />
     </FormShell>
   )

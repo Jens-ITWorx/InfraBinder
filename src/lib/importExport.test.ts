@@ -87,26 +87,7 @@ describe('local import/export', () => {
     expect(backup.data.attachments[0].blobDataUrl).toBeUndefined()
   })
 
-  it('rejects capture imports containing secret-like raw text', () => {
-    const backup = exportWorkspaceData(createSeedData(), 'ws-acme')
-
-    expect(() =>
-      importBackupPayload({
-        ...backup,
-        data: {
-          ...backup.data,
-          captureNotes: [
-            {
-              ...backup.data.captureNotes[0],
-              rawText: 'Need to store API token abc123 here',
-            },
-          ],
-        },
-      }),
-    ).toThrow(/secret/i)
-  })
-
-  it('rejects imports containing forbidden secret fields or values', () => {
+  it('rejects imports containing forbidden secret fields', () => {
     const backup = exportWorkspaceData(createSeedData(), 'ws-acme')
 
     expect(() =>
@@ -118,21 +99,6 @@ describe('local import/export', () => {
             {
               ...backup.data.assets[0],
               password: 'not-allowed',
-            },
-          ],
-        },
-      }),
-    ).toThrow(/secret/i)
-
-    expect(() =>
-      importBackupPayload({
-        ...backup,
-        data: {
-          ...backup.data,
-          assets: [
-            {
-              ...backup.data.assets[0],
-              notes: 'Contains API token abc123',
             },
           ],
         },
@@ -152,7 +118,7 @@ describe('local import/export', () => {
     expect(summary.warnings).toContain('Import replaces the current local InfraBinder data.')
   })
 
-  it('builds an import preview with counts, conflicts, duplicate warnings and no-secrets result', () => {
+  it('builds an import preview with counts, conflicts, duplicate warnings and secret check', () => {
     const local = createSeedData()
     const backup = exportWorkspaceData(local, 'ws-acme')
     backup.data.workspaces[0] = { ...backup.data.workspaces[0], name: 'ACME Logistics Imported Copy' }
@@ -180,7 +146,7 @@ describe('local import/export', () => {
     expect(preview.collections.assets.duplicateCount).toBe(1)
     expect(preview.collections.assets.skippedCount).toBe(1)
     expect(preview.collections.auditEvents.incomingCount).toBe(0)
-    expect(preview.noSecrets.status).toBe('passed')
+    expect(preview.secretLocations).toEqual([])
     expect(preview.conflicts.some((conflict) => conflict.type === 'workspace-id')).toBe(true)
     expect(preview.conflicts.some((conflict) => conflict.type === 'duplicate-asset-tag')).toBe(true)
     expect(preview.conflicts.some((conflict) => conflict.type === 'duplicate-service-name')).toBe(true)
@@ -223,7 +189,8 @@ describe('local import/export', () => {
       summary: 'Preview export generated',
     }]
 
-    const preview = buildImportPreview(exportWorkspaceData(importedData, 'ws-import-preview'), local)
+    const holder = { ...importedData.assets[1], id: 'ast-local-holder', name: 'Local holder of the tag' }
+    const preview = buildImportPreview(exportWorkspaceData(importedData, 'ws-import-preview'), { ...local, assets: [...local.assets, holder] })
 
     expect(preview.collections.workspaces.newCount).toBe(1)
     expect(preview.collections.assets.incomingCount).toBe(2)
@@ -253,10 +220,16 @@ describe('local import/export', () => {
       },
       {
         ...local.assets.find((asset) => asset.id === 'ast-acme-lpmag02')!,
-        id: 'ast-conflicting-id',
+        id: 'ast-same-tag-other-customer',
         workspaceId: 'ws-imported',
         name: 'Imported duplicate tag',
         assetTag: 'AST-ACME-1082',
+      },
+      {
+        ...local.assets.find((asset) => asset.id === 'ast-acme-lpmag02')!,
+        workspaceId: 'ws-imported',
+        name: 'Imported with an ID in use here',
+        assetTag: '',
       },
     ]
     importedData.services = [{
@@ -275,7 +248,8 @@ describe('local import/export', () => {
     expect(result.report.conflictCount).toBeGreaterThan(0)
     expect(result.data.workspaces.some((workspace) => workspace.id === 'ws-imported')).toBe(true)
     expect(result.data.assets.some((asset) => asset.id === 'ast-imported-new')).toBe(true)
-    expect(result.data.assets.some((asset) => asset.id === 'ast-conflicting-id')).toBe(false)
+    expect(result.data.assets.some((asset) => asset.id === 'ast-same-tag-other-customer')).toBe(true)
+    expect(result.data.assets.find((asset) => asset.id === 'ast-acme-lpmag02')?.workspaceId).toBe('ws-acme')
     expect(result.data.assets.find((asset) => asset.id === 'ast-imported-new')?.serviceIds).toEqual(['svc-imported-new'])
     expect(result.report.createdCount).toBe(result.report.importedCount)
     expect(result.report.updatedCount).toBe(0)

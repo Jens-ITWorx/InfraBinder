@@ -10,7 +10,7 @@ export function ThemeToggle({ className = '' }: { className?: string }) {
       className={`ib-theme-toggle ${className}`}
       onClick={toggleTheme}
       aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'}
-      title={dark ? 'Lichte modus' : 'Nachtmodus'}
+      title={dark ? 'Light mode' : 'Dark mode'}
     >
       <span className="ib-theme-toggle-glow" aria-hidden="true" />
       {dark ? <Sun size={16} /> : <MoonStar size={16} />}

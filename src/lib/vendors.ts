@@ -6,7 +6,7 @@ export const vendorTypeOptions: Vendor['vendorType'][] = ['hardware', 'software'
 export const licenseTypeOptions: License['licenseType'][] = ['subscription', 'perpetual', 'trial', 'open_source', 'volume', 'oem', 'other']
 export const contractTypeOptions: Contract['contractType'][] = ['support', 'warranty', 'maintenance', 'internet_line', 'software_subscription', 'managed_service', 'other']
 
-export type RenewalState = 'expired' | 'within_30' | 'within_90' | 'current' | 'unscheduled'
+export type RenewalState = 'expired' | 'within_30' | 'within_90' | 'current' | 'unscheduled' | 'not_needed'
 export type RenewalCalendarWindow = 'all' | 'expired' | 'next_30' | 'next_60' | 'next_90' | 'unscheduled'
 
 export interface RenewalItem {
@@ -37,10 +37,8 @@ export interface ContractDocumentStatus {
 
 export function getRenewalState(date: string | undefined, now = new Date().toISOString()): RenewalState {
   if (!date?.trim()) return 'unscheduled'
-  const target = Date.parse(date)
-  const current = Date.parse(now)
-  if (Number.isNaN(target) || Number.isNaN(current)) return 'unscheduled'
-  const days = Math.ceil((target - current) / 86_400_000)
+  const days = daysUntil(date, now)
+  if (days === undefined) return 'unscheduled'
   if (days < 0) return 'expired'
   if (days <= 30) return 'within_30'
   if (days <= 90) return 'within_90'
@@ -52,11 +50,31 @@ export function renewalLabel(state: RenewalState) {
   if (state === 'within_30') return 'Renewal within 30 days'
   if (state === 'within_90') return 'Renewal within 90 days'
   if (state === 'current') return 'Current'
+  if (state === 'not_needed') return 'No renewal needed'
   return 'No renewal date'
 }
 
+/** These licences do not end, so without a date nothing is missing. */
+const lastingLicenseTypes: License['licenseType'][] = ['perpetual', 'open_source', 'oem']
+
+export function needsRenewalDate(license: Pick<License, 'licenseType'>) {
+  return !lastingLicenseTypes.includes(license.licenseType)
+}
+
+/**
+ * The date that decides: an end that has passed first, then the next date to
+ * come, and only without either a renewal date that went by.
+ */
+function decisiveDate<Field extends string>(end: { field: Field; date?: string }, renewal: { field: Field; date?: string }, now: string) {
+  const dated = [renewal, end].filter((item) => daysUntil(item.date, now) !== undefined) as Array<{ field: Field; date: string }>
+  const passed = (item: { date: string }) => daysUntil(item.date, now)! < 0
+  return dated.find((item) => item === end && passed(item))
+    ?? dated.filter((item) => !passed(item)).sort((a, b) => a.date.localeCompare(b.date))[0]
+    ?? dated[0]
+}
+
 export function buildContractDocumentStatus(contract: Contract, data: InfraData, now = new Date().toISOString()): ContractDocumentStatus {
-  const renewalState = getRenewalState(contract.renewalDate || contract.endDate, now)
+  const renewalState = getRenewalState(contractDate(contract, now)?.date, now)
   const isExpiring = renewalState === 'expired' || renewalState === 'within_30' || renewalState === 'within_90'
   const explicitIds = new Set(contract.documentAttachmentIds ?? [])
   const documents = (data.attachments ?? []).filter((attachment) => {
@@ -77,45 +95,41 @@ export function buildContractDocumentStatus(contract: Contract, data: InfraData,
 export function buildRenewalItems(data: InfraData, workspaceId: string, now = new Date().toISOString()): RenewalItem[] {
   const vendors = byWorkspaceLocal(data.vendors ?? [], workspaceId)
   const vendorName = (id?: string) => vendors.find((vendor) => vendor.id === id)?.name ?? 'No vendor linked'
-  const licenses = byWorkspaceLocal(data.licenses ?? [], workspaceId).map((license): RenewalItem => {
-    const date = license.renewalDate || license.expiryDate
-    const sourceDateField = license.renewalDate ? 'renewalDate' : license.expiryDate ? 'expiryDate' : 'none'
-    const state = getRenewalState(date, now)
+  const item = (
+    record: License | Contract,
+    objectType: RenewalItem['objectType'],
+    decisive: { field: RenewalItem['sourceDateField']; date: string } | undefined,
+    needsDate = true,
+  ): RenewalItem => {
+    const date = decisive?.date ?? ''
+    const state = decisive || needsDate ? getRenewalState(date, now) : 'not_needed'
     return {
-      id: `${license.id}-renewal`,
+      id: `${record.id}-renewal`,
       workspaceId,
-      objectType: 'License',
-      objectId: license.id,
-      objectName: license.name,
-      vendorName: vendorName(license.vendorId),
+      objectType,
+      objectId: record.id,
+      objectName: record.name,
+      vendorName: vendorName(record.vendorId),
       date,
       state,
       label: renewalLabel(state),
       daysUntil: daysUntil(date, now),
       monthLabel: monthLabel(date),
-      sourceDateField,
+      sourceDateField: decisive?.field ?? 'none',
     }
-  })
-  const contracts = byWorkspaceLocal(data.contracts ?? [], workspaceId).map((contract): RenewalItem => {
-    const date = contract.renewalDate || contract.endDate
-    const sourceDateField = contract.renewalDate ? 'renewalDate' : contract.endDate ? 'endDate' : 'none'
-    const state = getRenewalState(date, now)
-    return {
-      id: `${contract.id}-renewal`,
-      workspaceId,
-      objectType: 'Contract',
-      objectId: contract.id,
-      objectName: contract.name,
-      vendorName: vendorName(contract.vendorId),
-      date,
-      state,
-      label: renewalLabel(state),
-      daysUntil: daysUntil(date, now),
-      monthLabel: monthLabel(date),
-      sourceDateField,
-    }
-  })
+  }
+  const licenses = byWorkspaceLocal(data.licenses ?? [], workspaceId).map((license) => item(
+    license,
+    'License',
+    decisiveDate<RenewalItem['sourceDateField']>({ field: 'expiryDate', date: license.expiryDate }, { field: 'renewalDate', date: license.renewalDate }, now),
+    needsRenewalDate(license),
+  ))
+  const contracts = byWorkspaceLocal(data.contracts ?? [], workspaceId).map((contract) => item(contract, 'Contract', contractDate(contract, now)))
   return [...licenses, ...contracts].sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999') || a.objectName.localeCompare(b.objectName))
+}
+
+function contractDate(contract: Contract, now: string) {
+  return decisiveDate<RenewalItem['sourceDateField']>({ field: 'endDate', date: contract.endDate }, { field: 'renewalDate', date: contract.renewalDate }, now)
 }
 
 export function filterRenewalCalendar(data: InfraData, workspaceId: string, filters: RenewalCalendarFilters = {}, now = new Date().toISOString()) {
@@ -139,7 +153,10 @@ export function buildRenewalCalendarSummary(data: InfraData, workspaceId: string
   const next60 = items.filter((item) => item.daysUntil !== undefined && item.daysUntil >= 0 && item.daysUntil <= 60).length
   const next90 = items.filter((item) => item.daysUntil !== undefined && item.daysUntil >= 0 && item.daysUntil <= 90).length
   const unscheduled = items.filter((item) => item.state === 'unscheduled').length
+  // Same definition as the workspace attention "Renewals" lane: expired or due within 30 days.
+  const urgent = items.filter((item) => item.state === 'expired' || item.state === 'within_30').length
   return {
+    urgent,
     total: items.length,
     expired,
     next30,
@@ -174,7 +191,7 @@ export function buildRenewalCalendarMarkdown(data: InfraData, workspaceId: strin
     '## Calendar',
     '| Type | Name | Vendor | State | Date | Days until | Source |',
     '| --- | --- | --- | --- | --- | --- | --- |',
-    ...items.map((item) => `| ${item.objectType} | ${item.objectName} | ${item.vendorName} | ${item.label} | ${item.date || 'Not scheduled'} | ${item.daysUntil ?? 'n/a'} | ${item.sourceDateField} |`),
+    ...items.map((item) => `| ${item.objectType} | ${item.objectName} | ${item.vendorName} | ${item.label} | ${item.date || item.label} | ${item.daysUntil ?? 'n/a'} | ${item.sourceDateField} |`),
   ].join('\n')
 }
 
@@ -208,12 +225,11 @@ export function contractTypeLabel(type: Contract['contractType']) {
   return type.replaceAll('_', ' ')
 }
 
+/** Whole calendar days: something that ends today has not expired yet. */
 function daysUntil(date: string | undefined, now: string) {
-  if (!date?.trim()) return undefined
-  const target = Date.parse(date)
-  const current = Date.parse(now)
-  if (Number.isNaN(target) || Number.isNaN(current)) return undefined
-  return Math.ceil((target - current) / 86_400_000)
+  const target = Date.parse(date?.trim().slice(0, 10) ?? '')
+  const today = Date.parse(now.slice(0, 10))
+  return Number.isNaN(target) || Number.isNaN(today) ? undefined : Math.round((target - today) / 86_400_000)
 }
 
 function monthLabel(date: string | undefined) {

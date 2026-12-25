@@ -19,6 +19,7 @@ const email = 'workspace-sync-drill@example.com'
 const password = randomBytes(20).toString('hex')
 const passphrase = randomBytes(20).toString('hex')
 const marker = 'Fictitious browser sync drill capture evidence'
+const ownMarker = 'Fictitious note written in the second browser before pulling'
 const processes = []
 let browser
 
@@ -55,10 +56,25 @@ try {
 
   await signIn(pageA, baseUrl)
   await openSync(pageA)
-  await expectVisibleText(pageA, 'No encrypted server copy exists yet.', { timeout: 60_000 })
+  await expectVisibleText(pageA, 'No encrypted server copy of this workspace exists yet.', { timeout: 60_000 })
   await push(pageA, 0, 201)
   await expectVisibleText(pageA, 'Encrypted workspace synchronized as version 1.', { timeout: 60_000 })
   console.log('Browser A uploaded version 1')
+
+  // A browser that could not read the list must not mistake that for "no server copy yet".
+  const pageC = await (await browser.newContext()).newPage()
+  pageC.setDefaultTimeout(60_000)
+  const uploads = []
+  pageC.on('request', request => { if (request.method() === 'PUT') uploads.push(request.url()) })
+  await pageC.route('**/api/sync/workspaces', route => route.abort())
+  await signIn(pageC, baseUrl)
+  await openSync(pageC)
+  await fillPassphrase(pageC, passphrase)
+  await pageC.unroute('**/api/sync/workspaces')
+  await clickButton(pageC, 'Sync encrypted copy')
+  await expectVisibleText(pageC, 'A server copy of this workspace exists already. Pull it first; your own changes are kept.', { timeout: 60_000 })
+  assert.deepEqual(uploads, [], 'Nothing may be uploaded over a copy this browser has not seen')
+  await pageC.context().close()
 
   await signIn(pageB, baseUrl)
   await openSync(pageB)
@@ -66,13 +82,15 @@ try {
   await fillPassphrase(pageB, passphrase)
   assert.equal(await pageB.getByRole('button', { name: 'Sync encrypted copy' }).isEnabled(), false, 'Fresh browser must first apply the existing version')
   await clickButton(pageB, 'Pull and verify')
-  await expectVisibleText(pageB, 'Verified remote version 1', { timeout: 60_000 })
+  await expectVisibleText(pageB, 'Remote version 1 decrypted and verified.', { timeout: 60_000 })
   await clickButton(pageB, 'Apply verified version')
-  await expectVisibleText(pageB, 'Remote workspace applied:', { timeout: 60_000 })
-  await openCommandPaletteItem(pageA, 'Quick capture note', 'command-palette-item-create-capture')
-  await pageA.getByRole('textbox', { name: 'Raw note' }).fill(marker)
-  await pageA.getByRole('button', { name: 'Save capture' }).click()
-  await expectVisibleText(pageA, marker, { timeout: 60_000 })
+  await expectVisibleText(pageB, 'Remote version 1 applied.', { timeout: 60_000 })
+  // Browser B reads the server status before browser A uploads, so it does not know about version 2.
+  await capture(pageB, ownMarker)
+  await pageB.goto(baseUrl + '/settings')
+  await openSync(pageB)
+  await expectVisibleText(pageB, 'Encrypted server copy available.', { timeout: 60_000 })
+  await capture(pageA, marker)
   await pageA.goto(baseUrl + '/settings')
   await openSync(pageA)
   await expectVisibleText(pageA, 'Encrypted server copy available.', { timeout: 60_000 })
@@ -81,14 +99,14 @@ try {
   console.log('Browser A uploaded version 2 with the fictitious record')
 
   await push(pageB, 1, 409)
-  await expectVisibleText(pageB, 'Sync conflict detected.', { timeout: 60_000 })
+  await expectVisibleText(pageB, 'Someone else uploaded a newer version.', { timeout: 60_000 })
   await clickButton(pageB, 'Refresh status')
   await pageB.getByText('v2', { exact: true }).waitFor({ state: 'visible', timeout: 60_000 })
-  await expectVisibleText(pageB, 'Pull and apply the remote version before uploading from this browser.', { timeout: 60_000 })
+  await expectVisibleText(pageB, 'The gateway has a version that this browser has not seen.', { timeout: 60_000 })
   assert.equal(await pageB.getByRole('button', { name: 'Sync encrypted copy' }).isEnabled(), false, 'Refreshing remote status must not implicitly accept the new base version')
   await pageB.reload()
   await openSync(pageB)
-  await expectVisibleText(pageB, 'Pull and apply the remote version before uploading from this browser.', { timeout: 60_000 })
+  await expectVisibleText(pageB, 'The gateway has a version that this browser has not seen.', { timeout: 60_000 })
   await fillPassphrase(pageB, passphrase)
   assert.equal(await pageB.getByRole('button', { name: 'Sync encrypted copy' }).isEnabled(), false, 'Reload must preserve the previous accepted version')
   await fillPassphrase(pageB, 'incorrect-passphrase-for-fixture')
@@ -97,16 +115,17 @@ try {
   assert.equal(await pageB.getByRole('button', { name: 'Apply verified version' }).count(), 0)
   await fillPassphrase(pageB, passphrase)
   await clickButton(pageB, 'Pull and verify')
-  await expectVisibleText(pageB, 'Verified remote version 2', { timeout: 60_000 })
+  await expectVisibleText(pageB, 'Remote version 2 decrypted and verified.', { timeout: 60_000 })
   await clickButton(pageB, 'Apply verified version')
-  await expectVisibleText(pageB, 'Remote workspace applied:', { timeout: 60_000 })
+  await expectVisibleText(pageB, 'Remote version 2 applied.', { timeout: 60_000 })
   await push(pageB, 2, 200)
   await expectVisibleText(pageB, 'Encrypted workspace synchronized as version 3.', { timeout: 60_000 })
   await clickButton(pageB, 'Capture Inbox')
   await expectVisibleText(pageB, marker, { timeout: 60_000 })
+  await expectVisibleText(pageB, ownMarker, { timeout: 60_000 })
   await pageB.reload()
   await expectVisibleText(pageB, marker, { timeout: 60_000 })
-  console.log('PASSED: independent browser sessions, ciphertext upload, stale 409, refresh/reload guard, explicit apply and successful resync')
+  console.log('PASSED: independent browser sessions, ciphertext upload, stale 409, refresh/reload guard, explicit apply that keeps local notes, and successful resync')
 } finally {
   if (browser) await browser.close()
   await Promise.all(processes.map(child => new Promise(resolve => {
@@ -124,6 +143,13 @@ async function signIn(page, url) {
   await clickButton(page, 'Sign in')
 }
 
+async function capture(page, text) {
+  await openCommandPaletteItem(page, 'Quick capture note', 'command-palette-item-create-capture')
+  await page.getByRole('textbox', { name: 'Raw note' }).fill(text)
+  await page.getByRole('button', { name: 'Save capture' }).click()
+  await expectVisibleText(page, text, { timeout: 60_000 })
+}
+
 async function openSync(page) {
   await page.getByRole('button', { name: /^Advanced/ }).click()
   await expectVisibleText(page, 'Encrypted workspace synchronization', { timeout: 60_000 })
@@ -136,7 +162,7 @@ async function fillPassphrase(page, value) {
 async function push(page, baseVersion, expectedStatus) {
   await fillPassphrase(page, passphrase)
   const [response] = await Promise.all([
-    page.waitForResponse(response => response.request().method() === 'PUT' && response.url().endsWith('/api/sync/workspaces/ws-acme')),
+    page.waitForResponse(response => response.request().method() === 'PUT' && new URL(response.url()).pathname === '/api/sync/workspaces/ws-acme'),
     clickButton(page, 'Sync encrypted copy'),
   ])
   const body = response.request().postDataJSON()

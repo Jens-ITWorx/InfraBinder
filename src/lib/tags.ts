@@ -1,5 +1,6 @@
 import type { SavedView, Tag } from '../types'
 import type { LocalFirstData } from '../types/dataContracts'
+import { newRecordId } from './recordIds'
 
 export const taggableCollections = [
   'sites',
@@ -12,6 +13,7 @@ export const taggableCollections = [
   'knownIssues',
   'captureNotes',
   'networkObjects',
+  'ipAddressRecords',
   'racks',
   'vendors',
   'licenses',
@@ -40,6 +42,10 @@ export function tagsForWorkspace(data: LocalFirstData, workspaceId: string, incl
   return data.tags.filter((tag) => tag.workspaceId === workspaceId && (includeArchived || !tag.archivedAt))
 }
 
+export function tagNames(data: Pick<LocalFirstData, 'tags'>, item: { tagIds?: string[] }) {
+  return data.tags.filter((tag) => item.tagIds?.includes(tag.id)).map((tag) => tag.name).join(', ') || 'None'
+}
+
 export function savedViewsForWorkspace(data: LocalFirstData, workspaceId: string, includeArchived = false) {
   return data.savedViews.filter((view) => view.workspaceId === workspaceId && (includeArchived || !view.archivedAt))
 }
@@ -49,7 +55,7 @@ export function createTag(data: LocalFirstData, workspaceId: string, name: strin
   const existing = data.tags.find((tag) => tag.workspaceId === workspaceId && tag.name.toLowerCase() === normalized.toLowerCase() && !tag.archivedAt)
   if (existing) return { data, tag: existing, created: false }
   const tag: Tag = {
-    id: `tag-${workspaceId.replace(/^ws-/, '')}-${slug(normalized)}-${compactTimestamp(now)}`,
+    id: newRecordId(`tag-${workspaceId.replace(/^ws-/, '')}`, slug(normalized)),
     workspaceId,
     name: normalized,
     variant: 'slate',
@@ -63,7 +69,7 @@ export function createTag(data: LocalFirstData, workspaceId: string, name: strin
 export function createSavedView(data: LocalFirstData, view: Omit<SavedView, 'id' | 'createdAt' | 'updatedAt'>, now = new Date().toISOString()) {
   const savedView: SavedView = {
     ...view,
-    id: `view-${view.workspaceId.replace(/^ws-/, '')}-${slug(view.name)}-${compactTimestamp(now)}`,
+    id: newRecordId(`view-${view.workspaceId.replace(/^ws-/, '')}`, slug(view.name)),
     createdAt: now,
     updatedAt: now,
   }
@@ -125,8 +131,4 @@ type TaggableEntity = {
 
 function slug(value: string) {
   return value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '').slice(0, 40) || 'tag'
-}
-
-function compactTimestamp(value: string) {
-  return value.replace(/[^0-9]/g, '').slice(0, 14) || String(Date.now())
 }

@@ -1,5 +1,5 @@
 import { clickButton, downloadFromButton, expectVisibleText, hasHorizontalOverflow, isReachable, resolveBrowserExecutable } from './browserQaHelpers.mjs'
-import { createBrowserQaSession, openSeededInfraBinder, assertNoConsoleErrors, setSettingsImportText, openPrimaryWorkspace, openMobileNavigationItem } from './browserQaScenarios.mjs'
+import { assertNoConsoleErrors, confirmSampleRestore, createBrowserQaSession, openMobileNavigationItem, openPrimaryWorkspace, openSeededInfraBinder, setSettingsImportText, switchWorkspace } from './browserQaScenarios.mjs'
 import { mkdtemp, mkdir, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -61,10 +61,9 @@ try {
   await page.getByTestId('reset-demo-cancel').click()
   await expectVisibleText(page, 'Sample restore cancelled')
   await page.getByTestId('sample-restore-open-settings').click()
-  await page.getByTestId('reset-demo-confirm').click()
-  await waitForSampleRestore(page)
+  await confirmSampleRestore(page)
 
-  await page.locator('header select').selectOption('ws-nova')
+  await switchWorkspace(page, 'ws-nova')
   await clickButton(page, 'Search')
   await page.getByPlaceholder('Search active workspace...').fill('LP-MAG-02')
   await expectVisibleText(page, 'No Nova Accountancy results')
@@ -96,13 +95,6 @@ try {
   if (process.env.KEEP_QA_ARTIFACTS !== '1') {
     await rm(qaDir, { recursive: true, force: true })
   }
-}
-
-async function waitForSampleRestore(page) {
-  await page.waitForFunction(() => {
-    const text = document.body.innerText
-    return text.includes('ACME Logistics') && text.includes('Open workspace')
-  }, null, { timeout: 10_000 })
 }
 
 async function setEncryptedImportText(page, value) {

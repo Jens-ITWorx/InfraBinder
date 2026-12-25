@@ -27,7 +27,7 @@ export function RackSelectorPanel({
     <div className="divide-y divide-slate-100">
       {racks.map((rack) => (
         <button key={rack.id} className={`block w-full text-left ${selectedRackId === rack.id ? 'bg-indigo-50' : 'hover:bg-slate-50'}`} onClick={() => onSelectRack(rack.id)}>
-          <ObjectRow title={rack.name} meta={`${rack.heightU}U - ${getSiteName(data, rack.siteId)} / ${getLocationName(data, rack.locationId)}`} badge={`${rackUnits.filter((unit) => unit.rackId === rack.id && !unit.archivedAt).length} units`} selected={rack.id === selectedRackId} />
+          <ObjectRow type="Rack" title={rack.name} meta={`${rack.heightU}U - ${getSiteName(data, rack.siteId)} / ${getLocationName(data, rack.locationId)}`} badge={`${rackUnits.filter((unit) => unit.rackId === rack.id && !unit.archivedAt).length} units`} selected={rack.id === selectedRackId} />
         </button>
       ))}
     </div>

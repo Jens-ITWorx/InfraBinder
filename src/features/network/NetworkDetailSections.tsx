@@ -26,8 +26,8 @@ export function IpAddressRelationContext({
         <Badge tone={status === 'conflict' ? 'red' : 'indigo'}>{status}</Badge>
       </div>
       <div className="grid gap-3 lg:grid-cols-2">
-        <RelationGroup title="Services" items={services.map((item) => item.name)} tone="indigo" />
-        <RelationGroup title="Network" items={networkItems} tone="blue" />
+        <RelationGroup title="Services" items={services.map((item) => item.name)} tone="service" />
+        <RelationGroup title="Network" items={networkItems} tone="network" />
         <RelationGroup title="Asset" items={assetName ? [assetName] : []} tone="slate" />
       </div>
     </div>
@@ -54,10 +54,10 @@ export function NetworkRelationContext({
         <Badge tone="indigo">support context map</Badge>
       </div>
       <div className="grid gap-3 lg:grid-cols-2">
-        <RelationGroup title="Assets" items={assets.map((item) => item.name)} tone="blue" />
-        <RelationGroup title="Services" items={services.map((item) => item.name)} tone="indigo" />
-        <RelationGroup title="Locations" items={locations.map((item) => item.name)} tone="slate" />
-        <RelationGroup title="Vendors/contracts" items={[...vendors.map((item) => item.name), ...contracts.map((item) => item.name)]} tone="amber" />
+        <RelationGroup title="Assets" items={assets.map((item) => item.name)} tone="asset" />
+        <RelationGroup title="Services" items={services.map((item) => item.name)} tone="service" />
+        <RelationGroup title="Locations" items={locations.map((item) => item.name)} tone="place" />
+        <RelationGroup title="Vendors/contracts" items={[...vendors.map((item) => item.name), ...contracts.map((item) => item.name)]} tone="people" />
       </div>
     </div>
   )
@@ -71,10 +71,10 @@ export function NetworkIssuesSection({ issues }: { issues: KnownIssue[] }) {
   )
 }
 
-export function NetworkMissingInfoSection({ fields }: { fields: string[] }) {
+export function NetworkMissingInfoSection({ fields, onAddInfo }: { fields: string[]; onAddInfo: () => void }) {
   return (
     <Section title="Network missing info">
-      {fields.length ? <MissingChecklist fields={fields} /> : <Badge tone="green">No network gaps</Badge>}
+      {fields.length ? <MissingChecklist fields={fields} onAddInfo={onAddInfo} /> : <Badge tone="green">No network gaps</Badge>}
     </Section>
   )
 }

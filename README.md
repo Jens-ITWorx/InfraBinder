@@ -77,8 +77,21 @@ In `.env`:
 | `HOMELAB_DATASET_PATH` | Absolute path to the private Homelab JSON file outside the repository |
 | `ALLOW_DEMO_ENTRA` | Permanently `true`: the public demo entrypoint is a product requirement |
 | `STATE_DIR` | Persistent gateway directory containing SQLite state and backups |
+| `TRUSTED_PROXY_RANGES` | Reverse proxies that may report the visitor's address: `docker` (default, a proxy on the same Docker host), `private`, `none` or a list of addresses |
+| `SESSION_COOKIE_NAME`, `SESSION_TTL_SECONDS`, `SESSION_IDLE_TIMEOUT_SECONDS` | Session cookie name, maximum sign-in time and time without activity |
+| `SYNC_MAX_WORKSPACES_PER_ACCOUNT`, `SYNC_MAX_BYTES_PER_ACCOUNT`, `SYNC_WRITES_PER_MINUTE` | Limits for encrypted workspace synchronization |
+| `PREDEPLOY_BACKUP_KEEP` | Number of verified pre-upgrade snapshots to keep; `0` keeps all |
 
-All supported settings and their secure defaults are documented in [`server/.env.example`](server/.env.example).
+All supported settings and their secure defaults are documented in [`.env.example`](.env.example) for Docker Compose and [`server/.env.example`](server/.env.example) for the gateway itself.
+
+### Upgrading
+
+Back up the gateway first; the new container only starts when that succeeded:
+
+```bash
+git pull
+docker compose build && docker compose run --rm --no-deps predeploy-backup && docker compose up -d
+```
 
 ### Private Homelab data
 
@@ -128,7 +141,11 @@ InfraBinder uses a hybrid local-first model:
 - JSON is the portable backup and restore format. Attachment JSON contains metadata only.
 - Documentation ZIP packs can contain attachment files while their browser-local blobs are still available.
 
-Clearing browser data, replacing a browser profile or losing the encryption passphrase can make local or encrypted data unavailable. On shared computers, use a separate browser profile per operator.
+Working data in the browser is **not encrypted**: whoever can use the browser profile can read it. Use disk encryption and a separate browser or operating system account per operator.
+
+InfraBinder keeps working without a connection. After the first visit every view is available offline, and your own workspaces can be opened for up to 30 days after the last sign-in in that browser. Protected Homelab data, synchronization and account settings need the gateway. Signing out ends offline access in every tab.
+
+Clearing browser data, replacing a browser profile or losing the encryption passphrase can make local or encrypted data unavailable.
 
 > [!IMPORTANT]
 > Download an all-data JSON backup before clearing browser storage, changing profiles, importing a replacement backup or restoring sample data.
@@ -157,16 +174,21 @@ Import preview and conflict checks run before data is applied. Stale synchroniza
 ## Testing and release gate
 
 ```bash
-npm test                     # unit and gateway tests (Vitest)
+npm test                     # unit tests of the web app (Vitest)
+npm run test:server          # gateway tests
+npm run test:gates           # tests of the quality gates themselves
+npm run test:release         # tests of the Unraid release executor (Python 3)
 npm run typecheck            # web app types
 npm run lint                 # oxlint
-npm run verify               # full gate: tests, typechecks, lint, build and browser QA
+npm run verify               # full gate: all checks, tests, typechecks, lint, build and browser QA
 npm run qa:forms-matrix      # persisted-field coverage across editor families
+npm run qa:editors           # unsaved changes, Back button, filters, lists and file choice
 npm run qa:workspace-sync    # encrypted sync, conflict and recovery in two browser profiles
 npm run scan:secrets         # repository secret-pattern scan
 npm run check:architecture   # dependency and circular-import boundaries
 npm run check:selfhost       # container and self-host hardening checks
 npm run check:public-release # no private data, AI tooling files or env files in the tree
+npm run check:image          # builds and starts the container image (needs Docker)
 npm run release:artifact     # reproducible release archive and checksum
 ```
 

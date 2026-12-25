@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { BackupNavigation } from '../shared/backupNavigation'
+import { useContext, useEffect, useState } from 'react'
 import type { LocalFirstData } from '../../types/dataContracts'
 import type { Workspace } from '../../types'
 import type { ImportPlan, ImportReport } from '../../lib/importExport'
@@ -17,6 +18,7 @@ export function SettingsView({
   settings,
   onRestoreSample,
   onImport,
+  onApplySyncedWorkspace,
   onExport,
   onReviewDefaultChange,
   onBackupReminderChange,
@@ -33,7 +35,8 @@ export function SettingsView({
   data: LocalFirstData
   settings: AppSettings
   onRestoreSample: () => void
-  onImport: (payload: unknown, plan: ImportPlan) => ImportReport
+  onImport: (payload: unknown, plan: ImportPlan) => Promise<ImportReport>
+  onApplySyncedWorkspace: (data: LocalFirstData, workspaceId: string) => Promise<void>
   onExport: (summary: string, workspaceId?: string) => void
   onReviewDefaultChange: (key: ReviewDefaultKey, days: number) => void
   onBackupReminderChange: (days: number) => void
@@ -46,7 +49,11 @@ export function SettingsView({
   onRestoreImportSnapshot: (snapshotId: string) => void
   onDeleteImportSnapshot: (snapshotId: string) => void
 }) {
-  const [settingsTab, setSettingsTab] = useState<SettingsTab>('overview')
+  const { request } = useContext(BackupNavigation)
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>(request ? 'safety' : 'overview')
+  useEffect(() => {
+    if (request) setSettingsTab('safety')
+  }, [request])
   const workflow = useSettingsWorkflow({
     workspace,
     data,
@@ -79,7 +86,7 @@ export function SettingsView({
             onRestoreImportSnapshot={onRestoreImportSnapshot}
             onDeleteImportSnapshot={onDeleteImportSnapshot}
           />
-          {settingsTab === 'advanced' && <div className="mt-5"><WorkspaceSyncPanel workspace={workspace} data={data} onImport={onImport} /></div>}
+          {settingsTab === 'advanced' && <div className="mt-5"><WorkspaceSyncPanel workspace={workspace} data={data} onApply={onApplySyncedWorkspace} /></div>}
         </div>
       </div>
 

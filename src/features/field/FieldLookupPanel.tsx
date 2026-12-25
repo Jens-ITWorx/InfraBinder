@@ -1,22 +1,28 @@
-import { Clipboard, Laptop, Search } from 'lucide-react'
+import { Clipboard, Laptop, MapPin, Search } from 'lucide-react'
 import type { buildFieldModeSummary } from '../../lib/fieldMode'
+import { getSiteName } from '../../lib/workspaceSelectors'
+import type { LocalFirstData } from '../../types/dataContracts'
 import { LookupColumn, type FieldTarget } from './FieldModePanels'
 
 export function FieldLookupPanel({
+  data,
   query,
   summary,
   activeTarget,
   onQueryChange,
   onTargetChange,
+  onShowAll,
   onCopyDocument,
   onOpenAssets,
   onOpenProcedures,
 }: {
+  data: LocalFirstData
   query: string
   summary: ReturnType<typeof buildFieldModeSummary>
   activeTarget: FieldTarget | null
   onQueryChange: (query: string) => void
   onTargetChange: (target: FieldTarget) => void
+  onShowAll: () => void
   onCopyDocument: (target: FieldTarget) => void
   onOpenAssets: () => void
   onOpenProcedures: () => void
@@ -30,7 +36,8 @@ export function FieldLookupPanel({
       <input
         data-testid="field-mode-search"
         aria-label="Search this workspace"
-        className="input mt-3"
+        className="input mt-3 min-h-11 text-base"
+        type="search"
         value={query}
         onChange={(event) => onQueryChange(event.target.value)}
         placeholder="Search asset tag, IP, procedure, printer, location..."
@@ -40,11 +47,13 @@ export function FieldLookupPanel({
           title="Assets"
           icon={<Laptop size={16} />}
           empty="No matching assets in this workspace."
+          total={summary.totals.assets}
+          onShowAll={onShowAll}
           onOpenModule={onOpenAssets}
           items={summary.assets.map((asset) => ({
             id: asset.id,
             title: asset.name,
-            meta: [asset.assetTag, asset.ipAddress, asset.status].filter(Boolean).join(' - '),
+            meta: [asset.assetTag, asset.ipAddress, asset.status?.replaceAll('_', ' ')].filter(Boolean).join(' - '),
             selected: activeTarget?.item.id === asset.id,
             onSelect: () => onTargetChange({ type: 'asset', item: asset }),
             onCopy: () => onCopyDocument({ type: 'asset', item: asset }),
@@ -54,6 +63,8 @@ export function FieldLookupPanel({
           title="Procedures"
           icon={<Clipboard size={16} />}
           empty="No matching procedures in this workspace."
+          total={summary.totals.procedures}
+          onShowAll={onShowAll}
           onOpenModule={onOpenProcedures}
           items={summary.procedures.map((procedure) => ({
             id: procedure.id,
@@ -62,6 +73,21 @@ export function FieldLookupPanel({
             selected: activeTarget?.item.id === procedure.id,
             onSelect: () => onTargetChange({ type: 'procedure', item: procedure }),
             onCopy: () => onCopyDocument({ type: 'procedure', item: procedure }),
+          }))}
+        />
+        <LookupColumn
+          title="Locations"
+          icon={<MapPin size={16} />}
+          empty="No matching locations in this workspace."
+          total={summary.totals.locations}
+          onShowAll={onShowAll}
+          items={summary.locations.map((location) => ({
+            id: location.id,
+            title: location.name,
+            meta: [getSiteName(data, location.siteId), location.floor, location.room].filter(Boolean).join(' - '),
+            selected: activeTarget?.item.id === location.id,
+            onSelect: () => onTargetChange({ type: 'location', item: location }),
+            onCopy: () => onCopyDocument({ type: 'location', item: location }),
           }))}
         />
       </div>

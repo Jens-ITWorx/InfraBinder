@@ -29,7 +29,7 @@ export function NetworkCsvImportPanel({
         <div>
           <h3 className="text-sm font-semibold text-slate-900">Network CSV import</h3>
           <p className="mt-1 text-xs leading-5 text-slate-500">
-            Dry-run import for {workspace.name}. Rows are added only to the active workspace; conflicts become warnings and rows with validation errors are skipped.
+            Dry-run import for {workspace.name}. Rows are added only to the active workspace. Records that already exist and rows with errors are skipped; conflicts become warnings.
           </p>
         </div>
         <Badge tone="blue">Scope: {workspace.name} only</Badge>

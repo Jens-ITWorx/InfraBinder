@@ -9,6 +9,7 @@ export function CaptureNotesGrid({
   data,
   workspaceId,
   selectedIds,
+  focusObjectId,
   onToggleSelected,
   onLinkObject,
   onConvertKnownIssue,
@@ -29,6 +30,7 @@ export function CaptureNotesGrid({
   data: LocalFirstData
   workspaceId: string
   selectedIds: string[]
+  focusObjectId?: string
   onToggleSelected: (id: string) => void
   onLinkObject: (note: CaptureNote, objectId: string) => void
   onConvertKnownIssue: (note: CaptureNote) => void
@@ -54,6 +56,7 @@ export function CaptureNotesGrid({
           data={data}
           workspaceId={workspaceId}
           selected={selectedIds.includes(note.id)}
+          focused={note.id === focusObjectId}
           onToggleSelected={onToggleSelected}
           onLinkObject={onLinkObject}
           onConvertKnownIssue={onConvertKnownIssue}

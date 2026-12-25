@@ -47,7 +47,7 @@ export function PwaStatus() {
   }
 
   return (
-    <div data-testid="pwa-status" className="fixed bottom-20 right-4 z-[55] max-w-[calc(100vw-2rem)] rounded-lg border border-slate-200 bg-white p-3 text-sm text-slate-700 shadow-xl lg:bottom-4">
+    <div data-testid="pwa-status" className="fixed bottom-20 right-4 z-[55] max-w-[min(26rem,calc(100vw-2rem))] rounded-md border border-slate-200 bg-white p-3 text-sm text-slate-700 shadow-xl lg:bottom-[calc(var(--ib-statusbar-height)+0.75rem)]">
       <div className="flex items-start gap-3">
         {!online ? <WifiOff className="mt-0.5 shrink-0 text-amber-600" size={18} /> : updateAvailable ? <RefreshCw className="mt-0.5 shrink-0 text-indigo-600" size={18} /> : <Download className="mt-0.5 shrink-0 text-indigo-600" size={18} />}
         <div className="min-w-0">

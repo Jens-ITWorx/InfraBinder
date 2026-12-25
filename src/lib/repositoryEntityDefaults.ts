@@ -2,6 +2,7 @@ import type { Attachment, AuditEvent, CaptureNote, Document, DocumentVersion, Ip
 import type { LocalFirstData } from '../types/dataContracts'
 import { normalizeCaptureStatus } from './capture'
 import type { Entity } from './repositoryTypes'
+import { redactSecretValues } from './secretPatterns'
 
 export function normalizeEntity<T extends Entity>(entity: T, now: string): T {
   const record = entity as T & { createdAt?: string; updatedAt?: string }
@@ -21,7 +22,7 @@ export function normalizeAuditEvent(event: AuditEvent, now: string): AuditEvent 
     action: event.action ?? 'import',
     timestamp: event.timestamp ?? now,
     actor: 'local user',
-    summary: String(event.summary ?? 'Imported audit event').replace(/\b(password|secret|token|api\s*key|apikey|private\s*key)\b/gi, '[redacted]'),
+    summary: redactSecretValues(String(event.summary ?? 'Imported audit event')),
   }
 }
 

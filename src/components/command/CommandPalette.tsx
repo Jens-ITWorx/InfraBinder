@@ -2,8 +2,10 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import type { Workspace } from '../../types'
 import type { LocalFirstData } from '../../types/dataContracts'
 import type { CommandPaletteAction, CommandPaletteItem } from '../../lib/commandPalette'
-import { buildCommandPaletteItems, buildRecentCommandItems } from '../../lib/commandPalette'
+import { buildCommandPaletteItems, buildRecentCommandItems, recentsForWorkspace } from '../../lib/commandPalette'
+import { ModalFrame } from '../dialogs/ModalFrame'
 import { CommandPaletteFooter, CommandPaletteResults, CommandPaletteSearchInput } from './CommandPaletteSections'
+import { commandOptionId } from './commandOptions'
 
 type CommandPaletteProps = {
   open: boolean
@@ -26,11 +28,10 @@ export function CommandPalette({
 }: CommandPaletteProps) {
   const [query, setQuery] = useState('')
   const [activeIndex, setActiveIndex] = useState(0)
-  const inputRef = useRef<HTMLInputElement | null>(null)
   const items = useMemo(() => {
     const baseItems = buildCommandPaletteItems(data, activeWorkspace.id, query)
     if (query.trim()) return baseItems
-    const recentItems = buildRecentCommandItems(baseItems, recentCommandIds, recentCommandItems)
+    const recentItems = buildRecentCommandItems(baseItems, recentCommandIds, recentsForWorkspace(recentCommandItems, data, activeWorkspace.id))
     return [...recentItems, ...baseItems.filter((item) => !recentItems.some((recent) => recent.id === item.id))]
   }, [data, activeWorkspace.id, query, recentCommandIds, recentCommandItems])
 
@@ -38,11 +39,12 @@ export function CommandPalette({
     if (!open) return
     setQuery('')
     setActiveIndex(0)
-    window.setTimeout(() => inputRef.current?.focus(), 0)
   }, [open])
 
+  const resultList = useRef<HTMLDivElement>(null)
   useEffect(() => {
     setActiveIndex(0)
+    resultList.current?.scrollTo({ top: 0 })
   }, [query])
 
   if (!open) return null
@@ -54,6 +56,10 @@ export function CommandPalette({
 
   const activeItem = items[activeIndex]
   const grouped = groupBy(items, (item) => item.group)
+  const moveTo = (index: number) => {
+    setActiveIndex(index)
+    document.getElementById(commandOptionId(index))?.scrollIntoView({ block: 'nearest' })
+  }
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'Escape') {
       event.preventDefault()
@@ -61,11 +67,11 @@ export function CommandPalette({
     }
     if (event.key === 'ArrowDown') {
       event.preventDefault()
-      setActiveIndex((index) => Math.min(index + 1, items.length - 1))
+      moveTo(Math.max(0, Math.min(activeIndex + 1, items.length - 1)))
     }
     if (event.key === 'ArrowUp') {
       event.preventDefault()
-      setActiveIndex((index) => Math.max(index - 1, 0))
+      moveTo(Math.max(activeIndex - 1, 0))
     }
     if (event.key === 'Enter' && activeItem) {
       event.preventDefault()
@@ -74,13 +80,13 @@ export function CommandPalette({
   }
 
   return (
-    <div className="ib-modal-backdrop fixed inset-0 z-[90] px-3 py-4 sm:py-16" role="dialog" aria-modal="true" aria-label="Command palette" data-testid="command-palette">
+    <ModalFrame label="Command palette" testId="command-palette" layout="top" initialFocus='[data-testid="command-palette-input"]' onCancel={onClose}>
       <div className="ib-modal-panel mx-auto flex max-h-[calc(100vh-2rem)] w-full max-w-2xl flex-col overflow-hidden sm:max-h-[78vh]">
-        <CommandPaletteSearchInput inputRef={inputRef} query={query} workspaceName={activeWorkspace.name} onQueryChange={setQuery} onKeyDown={handleKeyDown} onClose={onClose} />
-        <CommandPaletteResults grouped={grouped} items={items} activeIndex={activeIndex} onActiveIndexChange={setActiveIndex} onRunItem={runItem} />
+        <CommandPaletteSearchInput activeOptionId={activeItem && commandOptionId(activeIndex)} query={query} workspaceName={activeWorkspace.name} onQueryChange={setQuery} onKeyDown={handleKeyDown} onClose={onClose} />
+        <CommandPaletteResults listRef={resultList} grouped={grouped} items={items} activeIndex={activeIndex} onActiveIndexChange={setActiveIndex} onRunItem={runItem} />
         <CommandPaletteFooter workspaceName={activeWorkspace.name} />
       </div>
-    </div>
+    </ModalFrame>
   )
 }
 

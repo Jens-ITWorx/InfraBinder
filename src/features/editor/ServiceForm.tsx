@@ -1,15 +1,16 @@
 import { useState } from 'react'
 import { ListEditor, RelationSelector, SelectInput, TextAreaInput, TextInput } from '../../components/forms/FormControls'
-import { hasValidationErrors, validateServiceDraft, type FormValidationResult } from '../../lib/forms'
+import { mayStore, validateServiceDraft, type FormValidationResult } from '../../lib/forms'
 import type { Service, Workspace } from '../../types'
 import type { ScopedWorkspaceData } from '../../types/appContracts'
 import type { LocalFirstData } from '../../types/dataContracts'
+import { newRecordId } from '../../lib/recordIds'
 import { FormShell } from './EditorFormShell'
 
 export function ServiceForm({ mode, item, workspace, data, scoped, onClose, onSave }: { mode: 'create' | 'edit'; item?: Service; workspace: Workspace; data: LocalFirstData; scoped: ScopedWorkspaceData; onClose: () => void; onSave: (service: Service) => void }) {
   const now = new Date().toISOString()
   const [draft, setDraft] = useState<Service>(() => item ?? {
-    id: `srv-${workspace.id}-${Date.now()}`,
+    id: newRecordId('srv', workspace.id),
     workspaceId: workspace.id,
     name: '',
     purpose: '',
@@ -34,7 +35,7 @@ export function ServiceForm({ mode, item, workspace, data, scoped, onClose, onSa
   const submit = () => {
     const result = validateServiceDraft(draft, data, workspace.id)
     setValidation(result)
-    if (hasValidationErrors(result)) return
+    if (!mayStore(result, validation)) return
     onSave({ ...draft, ...result.value, updatedAt: new Date().toISOString() } as Service)
   }
   return (

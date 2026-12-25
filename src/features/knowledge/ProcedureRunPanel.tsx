@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { Procedure, ProcedureRun } from '../../types'
 import type { ProcedureRunHandlers } from '../../types/viewContracts'
+import { openRunSteps } from '../../lib/procedureRuns'
 import { procedureStepTypeLabel } from '../../lib/procedures'
 import { Badge } from '../../components/panels/StatusBadge'
 import { Section } from '../../components/objectDetail/ObjectDetailPrimitives'
@@ -11,6 +12,8 @@ export function ProcedureRunPanel({ procedure, runs, handlers }: { procedure: Pr
   const latestRun = activeRun ?? sortedRuns[0]
   const [verificationNotes, setVerificationNotes] = useState('')
   const [cancelNotes, setCancelNotes] = useState('')
+  const [openStepsConfirmed, setOpenStepsConfirmed] = useState(false)
+  const openSteps = activeRun ? openRunSteps(activeRun).length : 0
 
   return (
     <Section title="Execution mode">
@@ -29,13 +32,13 @@ export function ProcedureRunPanel({ procedure, runs, handlers }: { procedure: Pr
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <div>
                 <div className="text-sm font-semibold">Run started {latestRun.startedAt}</div>
-                <div className="text-xs text-slate-500">By {latestRun.startedBy} · {latestRun.completedAt ? `Completed ${latestRun.completedAt}` : 'In progress'}</div>
+                <div className="text-xs text-slate-500">By {latestRun.startedBy} · {latestRun.completedAt ? `${latestRun.status === 'cancelled' ? 'Cancelled' : 'Completed'} ${latestRun.completedAt}` : 'In progress'}{latestRun.confirmedOpenStepIds?.length ? ` · ${latestRun.confirmedOpenStepIds.length} open steps confirmed` : ''}</div>
               </div>
               <Badge tone={latestRun.status === 'completed' ? 'green' : latestRun.status === 'cancelled' ? 'amber' : 'blue'}>{latestRun.status.replaceAll('_', ' ')}</Badge>
             </div>
             <div className="space-y-2">
               {latestRun.steps.map((step, index) => (
-                <div key={step.stepId} className="rounded-lg border border-slate-100 bg-slate-50 p-3">
+                <div key={`${latestRun.id}-${step.stepId}`} className="rounded-lg border border-slate-100 bg-slate-50 p-3">
                   <div className="mb-2 flex flex-wrap items-center gap-2 text-sm">
                     <span className="font-mono text-xs text-indigo-700">{String(index + 1).padStart(2, '0')}</span>
                     <Badge tone={step.status === 'done' ? 'green' : step.status === 'failed' ? 'amber' : step.status === 'skipped' ? 'slate' : 'blue'}>{step.status}</Badge>
@@ -65,17 +68,29 @@ export function ProcedureRunPanel({ procedure, runs, handlers }: { procedure: Pr
             </div>
             {latestRun.status === 'in_progress' ? (
               <div className="mt-3 grid gap-3 lg:grid-cols-2">
-                <label className="block">
-                  <span className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500">Verification notes</span>
-                  <textarea className="input min-h-20" value={verificationNotes} onChange={(event) => setVerificationNotes(event.target.value)} placeholder="What proved the procedure worked?" />
-                  <button type="button" className="mt-2 rounded-lg bg-emerald-700 px-3 py-2 text-sm font-medium text-white hover:bg-emerald-600" onClick={() => { handlers.onCompleteRun(latestRun, verificationNotes); setVerificationNotes('') }}>
+                <div>
+                  <label className="block">
+                    <span className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500">Verification notes</span>
+                    <textarea className="input min-h-20" value={verificationNotes} onChange={(event) => setVerificationNotes(event.target.value)} placeholder="What proved the procedure worked?" />
+                  </label>
+                  {openSteps > 0 && (
+                    <label className="mt-2 flex items-start gap-2 text-sm text-slate-700">
+                      <input type="checkbox" data-testid="confirm-open-steps" checked={openStepsConfirmed} onChange={(event) => setOpenStepsConfirmed(event.target.checked)} />
+                      <span>{openSteps} {openSteps === 1 ? 'step has' : 'steps have'} no result yet. Complete anyway and record this in the run.</span>
+                    </label>
+                  )}
+                  <button type="button" className="mt-2 rounded-lg bg-emerald-700 px-3 py-2 text-sm font-medium text-white hover:bg-emerald-600" disabled={openSteps > 0 && !openStepsConfirmed} onClick={() => {
+                    if (!handlers.onCompleteRun(latestRun, verificationNotes, openStepsConfirmed)) return
+                    setVerificationNotes('')
+                    setOpenStepsConfirmed(false)
+                  }}>
                     Complete run
                   </button>
-                </label>
+                </div>
                 <label className="block">
                   <span className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500">Cancel notes</span>
                   <textarea className="input min-h-20" value={cancelNotes} onChange={(event) => setCancelNotes(event.target.value)} placeholder="Why was this run stopped?" />
-                  <button type="button" className="mt-2 rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium hover:bg-slate-50" onClick={() => { handlers.onCancelRun(latestRun, cancelNotes); setCancelNotes('') }}>
+                  <button type="button" className="mt-2 rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium hover:bg-slate-50" onClick={() => { if (handlers.onCancelRun(latestRun, cancelNotes)) setCancelNotes('') }}>
                     Cancel run
                   </button>
                 </label>

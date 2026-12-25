@@ -35,6 +35,7 @@ export function AttachmentUploadForm({
   const [description, setDescription] = useState('')
   const [category, setCategory] = useState<AttachmentCategory>('screenshot')
   const [status, setStatus] = useState('')
+  const [added, setAdded] = useState(0)
   const [dragActive, setDragActive] = useState(false)
   const draftValidation = file
     ? validateAttachmentDraft({
@@ -60,6 +61,7 @@ export function AttachmentUploadForm({
     }
     handlers.onCreateAttachment({ linkedObjectType, linkedObjectId, file, description, category })
     setFile(null)
+    setAdded((count) => count + 1)
     setDescription('')
     setCategory('screenshot')
     setStatus(draftValidation.warnings[0] ?? 'Attachment queued for local save')
@@ -68,7 +70,7 @@ export function AttachmentUploadForm({
   return (
     <>
       <div className="mt-4 grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_180px]">
-        <AttachmentFileInputs file={file} dragActive={dragActive} onDragActiveChange={setDragActive} onFileChange={setFile} onCategoryChange={setCategory} />
+        <AttachmentFileInputs key={added} file={file} dragActive={dragActive} onDragActiveChange={setDragActive} onFileChange={setFile} onCategoryChange={setCategory} />
         <AttachmentMetadataFields category={category} description={description} onCategoryChange={setCategory} onDescriptionChange={setDescription} />
       </div>
 

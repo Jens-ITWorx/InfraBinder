@@ -7,11 +7,41 @@ import {
   buildRenewalCalendarSummary,
   buildRenewalItems,
   filterRenewalCalendar,
+  getRenewalState,
 } from './vendors'
 
 const now = '2026-06-28T08:00:00.000Z'
 
+function withUndatedSubscription() {
+  const data = createSeedData()
+  const license = data.licenses.find((item) => item.workspaceId === 'ws-acme')!
+  return { ...data, licenses: [...data.licenses, { ...license, id: 'license-undated', name: 'Undated subscription', licenseType: 'subscription' as const, renewalDate: '', expiryDate: '' }] }
+}
+
 describe('vendor renewal calendar helpers', () => {
+  it('shows a licence that has expired as expired, whatever its renewal date', () => {
+    const data = createSeedData()
+    const license = { ...data.licenses[0], expiryDate: '2026-06-01', renewalDate: '2027-09-01' }
+    const [item] = buildRenewalItems({ ...data, licenses: [license], contracts: [] }, license.workspaceId, now)
+
+    expect(item.state).toBe('expired')
+    expect(item.sourceDateField).toBe('expiryDate')
+  })
+
+  it('keeps a contract running when only its renewal date has passed', () => {
+    const data = createSeedData()
+    const contract = { ...data.contracts[0], endDate: '2028-01-01', renewalDate: '2026-06-01' }
+    const [item] = buildRenewalItems({ ...data, licenses: [], contracts: [contract] }, contract.workspaceId, now)
+
+    expect(item.state).toBe('current')
+    expect(item.date).toBe('2028-01-01')
+    expect(buildContractDocumentStatus({ ...contract, documentAttachmentIds: [] }, { ...data, attachments: [] }, now).isExpiring).toBe(false)
+  })
+
+  it('counts a date of today as today, not as expired', () => {
+    expect(getRenewalState('2026-06-28', '2026-06-28T18:00:00.000Z')).toBe('within_30')
+  })
+
   it('adds day counts and normalized sort fields to renewal items', () => {
     const data = createSeedData()
     const renewals = buildRenewalItems(data, 'ws-acme', now)
@@ -21,23 +51,24 @@ describe('vendor renewal calendar helpers', () => {
     expect(license.daysUntil).toBe(48)
     expect(license.monthLabel).toBe('2026-08')
     expect(license.sourceDateField).toBe('renewalDate')
-    expect(unscheduled.state).toBe('unscheduled')
+    expect(unscheduled.state).toBe('not_needed')
+    expect(unscheduled.label).toBe('No renewal needed')
     expect(unscheduled.daysUntil).toBeUndefined()
   })
 
   it('filters renewal calendar windows without leaking other workspaces', () => {
-    const data = createSeedData()
+    const data = withUndatedSubscription()
     const next60 = filterRenewalCalendar(data, 'ws-acme', { window: 'next_60' }, now)
     const unscheduled = filterRenewalCalendar(data, 'ws-acme', { window: 'unscheduled' }, now)
 
     expect(next60.map((item) => item.objectName)).toContain('Microsoft 365 Business Premium')
     expect(next60.every((item) => item.workspaceId === 'ws-acme')).toBe(true)
-    expect(unscheduled.map((item) => item.objectName)).toEqual(['Zebra printer driver package'])
+    expect(unscheduled.map((item) => item.objectName)).toEqual(['Undated subscription'])
     expect(filterRenewalCalendar(data, 'ws-nova', { window: 'next_60' }, now).some((item) => item.objectName === 'Microsoft 365 Business Premium')).toBe(false)
   })
 
   it('summarizes renewal windows for dashboard and calendar badges', () => {
-    const data = createSeedData()
+    const data = withUndatedSubscription()
     const summary = buildRenewalCalendarSummary(data, 'ws-acme', now)
 
     expect(summary.total).toBeGreaterThan(0)

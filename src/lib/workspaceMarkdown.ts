@@ -1,693 +1,528 @@
-import type { Attachment, Contract, NetworkObject, Vendor } from '../types'
-import type { InfraData } from '../types/dataContracts'
-import { attachmentCategoryLabel, filterAttachmentsForObject } from './attachments'
+import type { Asset, AttachmentLinkedObjectType, Contract, KnownIssue, Location, Procedure, ReviewMetadata, Service, Site, Vendor, Workspace } from '../types'
+import type { InfraData, LocalFirstData } from '../types/dataContracts'
+import { filterAttachmentsForObject } from './attachments'
 import { isActiveCaptureStatus } from './capture'
-import { getReviewState, reviewStatusFromState, type ReviewableEntity } from './lifecycle'
-import { buildNetworkMissingInformation, buildNetworkOverview, buildPatchPanelMapping, buildRackLayout, buildSubnetUsageReport, buildSwitchPortMatrix } from './networkReports'
-import { ipAddressRecordsForWorkspace, networkObjectsForWorkspace } from './networkSelectors'
-import { networkTypeLabel } from './networkUtils'
+import { documentScopeProblem, documentTypeRules, scopeCollections, type DocumentType } from './documentScopes'
+import { attachmentLines, bullets, documented, fieldTable, linkedNames, nameOf, recordName, reviewLines, table } from './markdownFormat'
+import { internetTypes, ipAddressRegistryList, networkCounts, networkGapLines, networkObjectList, networkObjectsOfType, networkSummary, patchPanelMappingList, rackLayoutList, subnetVlanUsageList, switchPortMatrixList, switchTypes, vlanTypes, wifiTypes } from './networkMarkdown'
 import { procedureStepsMarkdown } from './procedures'
 import { buildContractDocumentStatus, buildRenewalItems, contractTypeLabel, licenseTypeLabel, vendorTypeLabel } from './vendors'
+import { scopeRecordData, scopeWorkspaceData, type RecordScope } from './workspaceDataScope'
+import { assetRackPosition } from './workspaceFormatting'
 import { buildMissingInformation } from './workspaceMissingInformation'
-import { byWorkspace, getLocationName, getSiteName, getWorkspace } from './workspaceSelectors'
-import { assetRackPosition, formatAttachmentSize, lines, names } from './workspaceFormatting'
-import type { DocumentOptions } from './workspaceTypes'
+import { getWorkspace } from './workspaceSelectors'
+import type { DocumentOptions, MissingInformationItem } from './workspaceTypes'
 
-function reviewMarkdown(entity: ReviewableEntity) {
-  const state = getReviewState(entity)
-  const status = reviewStatusFromState(entity)
-  return [
-    '',
-    '## Review Metadata',
-    `- Review status: ${status}`,
-    `- Last reviewed: ${entity.lastReviewedAt || 'Never'}`,
-    `- Next review due: ${entity.nextReviewAt || 'Not scheduled'}`,
-    `- Updated at: ${entity.updatedAt || 'Unknown'}`,
-    `- Review note: ${state.note}`,
-  ]
+type Context = {
+  /** The records in scope; the whole workspace for single-record and workspace documents. */
+  data: LocalFirstData
+  options: DocumentOptions
+  workspace: Workspace
+  missing: MissingInformationItem[]
+  compact: boolean
+  extended: boolean
+  generatedAt: string
 }
 
-function costMarkdownRows(item: { costEstimate?: number; currency?: string; billingCycle?: string; costCenter?: string; budgetOwner?: string }) {
-  return [
-    `| Cost estimate | ${item.costEstimate !== undefined ? `${item.currency || 'Currency not set'} ${item.costEstimate}` : 'Not documented'} |`,
-    `| Billing cycle | ${item.billingCycle || 'Not documented'} |`,
-    `| Cost center | ${item.costCenter || 'Not documented'} |`,
-    `| Budget owner | ${item.budgetOwner || 'Not documented'} |`,
-  ]
-}
+const recordScopes: Partial<Record<DocumentOptions['scope'], RecordScope>> = { site: 'site', location: 'location', service: 'service', asset: 'asset' }
 
-function vendorSupportMarkdownRows(vendor: Vendor) {
-  return [
-    `| Support contact | ${vendor.supportContactName || 'Not documented'} |`,
-    `| Support role | ${vendor.supportContactRole || 'Not documented'} |`,
-    `| Support hours | ${vendor.supportHours || 'Not documented'} |`,
-    `| Escalation path | ${vendor.escalationPath || 'Not documented'} |`,
-  ]
-}
-
-function contractEscalationMarkdownRows(contract: Contract) {
-  return [
-    `| Escalation contact | ${contract.escalationContactName || 'Not documented'} |`,
-    `| Escalation email | ${contract.escalationContactEmail || 'Not documented'} |`,
-    `| Escalation phone | ${contract.escalationContactPhone || 'Not documented'} |`,
-    `| Escalation window | ${contract.escalationWindow || 'Not documented'} |`,
-    `| Escalation instructions | ${contract.escalationInstructions || 'Not documented'} |`,
-  ]
-}
-
-function supportContactReportMarkdown(vendors: Vendor[], contracts: Contract[], services: InfraData['services'], data: InfraData) {
-  return [
-    '## Support Contact Report',
-    '',
-    '### Vendor Support Contacts',
-    vendors.length
-      ? [
-          '| Vendor | Contact | Role | Hours | Email / Phone | Escalation path |',
-          '| --- | --- | --- | --- | --- | --- |',
-          ...vendors.map((vendor) => `| ${vendor.name} | ${vendor.supportContactName || 'Not documented'} | ${vendor.supportContactRole || 'Not documented'} | ${vendor.supportHours || 'Not documented'} | ${vendor.supportEmail || vendor.supportPhone || 'Not documented'} | ${vendor.escalationPath || 'Not documented'} |`),
-        ].join('\n')
-      : '- No vendor support contacts documented.',
-    '',
-    '### Contract Escalation Contacts',
-    contracts.length
-      ? [
-          '| Contract | Vendor | Contact | Email / Phone | Window | Instructions |',
-          '| --- | --- | --- | --- | --- | --- |',
-          ...contracts.map((contract) => `| ${contract.name} | ${data.vendors.find((vendor) => vendor.id === contract.vendorId)?.name ?? 'Not linked'} | ${contract.escalationContactName || 'Not documented'} | ${contract.escalationContactEmail || contract.escalationContactPhone || 'Not documented'} | ${contract.escalationWindow || 'Not documented'} | ${contract.escalationInstructions || 'Not documented'} |`),
-        ].join('\n')
-      : '- No contract escalation contacts documented.',
-    '',
-    '### Service Escalation Matrix',
-    services.length
-      ? [
-          '| Service | Criticality | Owner | Escalation owner | Email / Phone | Hours |',
-          '| --- | --- | --- | --- | --- | --- |',
-          ...services.map((service) => `| ${service.name} | ${service.criticality} | ${service.owner || 'Not documented'} | ${service.escalationOwner || 'Not documented'} | ${service.escalationEmail || service.escalationPhone || 'Not documented'} | ${service.escalationHours || 'Not documented'} |`),
-        ].join('\n')
-      : '- No services documented.',
-  ].join('\n')
-}
-
-function attachmentMarkdown(data: InfraData, workspaceId: string, linkedObjectType: Attachment['linkedObjectType'], linkedObjectId: string) {
-  const attachments = filterAttachmentsForObject({ attachments: data.attachments ?? [] }, workspaceId, linkedObjectType, linkedObjectId)
-  return [
-    '',
-    '## Attachments / Evidence',
-    attachments.length
-      ? attachments.map((attachment) => `- ${attachment.fileName} (${attachmentCategoryLabel(attachment.category)}, ${formatAttachmentSize(attachment.fileSize)}): ${attachment.description || 'No description documented.'}`).join('\n')
-      : '- No evidence attached yet.',
-  ]
-}
-
-export function buildDocumentMarkdown(data: InfraData, options: DocumentOptions) {
-  const workspace = getWorkspace(data, options.workspaceId)
+export function buildDocumentMarkdown(source: InfraData, options: DocumentOptions) {
+  const workspace = getWorkspace(source, options.workspaceId)
   if (!workspace) return '# Workspace not found'
 
   const generatedAt = new Date().toISOString()
-  const assets = byWorkspace(data.assets, options.workspaceId)
-  const services = byWorkspace(data.services, options.workspaceId)
-  const procedures = byWorkspace(data.procedures, options.workspaceId)
-  const issues = byWorkspace(data.knownIssues, options.workspaceId)
-  const vendors = byWorkspace(data.vendors ?? [], options.workspaceId)
-  const licenses = byWorkspace(data.licenses ?? [], options.workspaceId)
-  const contracts = byWorkspace(data.contracts ?? [], options.workspaceId)
-  const networkObjects = networkObjectsForWorkspace(data, options.workspaceId)
-  const renewalItems = buildRenewalItems(data, options.workspaceId, generatedAt)
-  const captureNotes = byWorkspace(data.captureNotes ?? [], options.workspaceId)
-  const missing = buildMissingInformation(data, options.workspaceId)
-
-  const scopeLabel = `${options.scope}${options.scopeId ? ` / ${options.scopeId}` : ''}`
+  const all = scopeWorkspaceData(source, workspace.id)
+  const problem = documentScopeProblem(all, options)
+  const collection = options.scope === 'full workspace' ? undefined : scopeCollections[options.scope]
+  const scopeName = collection ? nameOf(all[collection], options.scopeId) : ''
   const header = [
     `# ${workspace.name} - ${options.documentType}`,
     '',
     `Workspace: ${workspace.name}`,
-    `Scope: ${scopeLabel}`,
+    `Scope: ${options.scope}${scopeName ? ` / ${scopeName}` : ''}`,
     `Document type: ${options.documentType}`,
     `Detail level: ${options.detailLevel}`,
     `Generated at: ${generatedAt}`,
     '',
     '> This document uses only data from the active InfraBinder workspace.',
   ]
+  if (problem) return [...header, ...section('Document not generated', problem)].join('\n')
 
-  const scopedAsset = options.scope === 'asset' ? assets.find((asset) => asset.id === options.scopeId) ?? assets[0] : assets[0]
-  const scopedService = options.scope === 'service' ? services.find((service) => service.id === options.scopeId) ?? services[0] : services[0]
-  const scopedProcedure = options.scope === 'procedure' ? procedures.find((procedure) => procedure.id === options.scopeId) ?? procedures[0] : procedures[0]
-  const scopedVendor = options.scope === 'vendor' ? vendors.find((vendor) => vendor.id === options.scopeId) ?? vendors[0] : vendors[0]
-  const scopedLicense = options.scope === 'license' ? licenses.find((license) => license.id === options.scopeId) ?? licenses[0] : licenses[0]
-  const scopedContract = options.scope === 'contract' ? contracts.find((contract) => contract.id === options.scopeId) ?? contracts[0] : contracts[0]
-  const scopedSite = options.scope === 'site' ? byWorkspace(data.sites, options.workspaceId).find((site) => site.id === options.scopeId) ?? byWorkspace(data.sites, options.workspaceId)[0] : byWorkspace(data.sites, options.workspaceId)[0]
-  const scopedLocation = options.scope === 'location' ? byWorkspace(data.locations, options.workspaceId).find((location) => location.id === options.scopeId) ?? byWorkspace(data.locations, options.workspaceId)[0] : byWorkspace(data.locations, options.workspaceId)[0]
-
-  const body: string[] = []
-
-  if (options.documentType === 'network overview') {
-    body.push('', '## Network Overview', '', networkOverviewMarkdown(data, options.workspaceId))
-  } else if (options.documentType === 'vlan/subnet overview') {
-    body.push('', '## VLAN and Subnet Overview', '', networkListMarkdown(data, networkObjects.filter((item) => item.networkType === 'vlan' || item.networkType === 'subnet' || item.networkType === 'dhcp_scope')))
-  } else if (options.documentType === 'switch port summary') {
-    body.push(
-      '',
-      '## Switch Port Summary',
-      '',
-      switchPortMatrixMarkdown(data, options.workspaceId),
-      '',
-      patchPanelMappingMarkdown(data, options.workspaceId),
-      '',
-      networkListMarkdown(data, networkObjects.filter((item) => item.networkType === 'switch' || item.networkType === 'switch_port' || item.networkType === 'patch_panel' || item.networkType === 'patch_port')),
-    )
-  } else if (options.documentType === 'wifi/ap overview') {
-    body.push('', '## WiFi and Access Point Overview', '', networkListMarkdown(data, networkObjects.filter((item) => item.networkType === 'access_point' || item.networkType === 'ssid')))
-  } else if (options.documentType === 'firewall/internet summary') {
-    body.push('', '## Firewall and Internet Summary', '', networkListMarkdown(data, networkObjects.filter((item) => item.networkType === 'firewall' || item.networkType === 'internet_line')))
-  } else if (options.documentType === 'network missing information report') {
-    const networkMissing = buildNetworkMissingInformation(data, options.workspaceId)
-    body.push(
-      '',
-      '## Network Missing Information Report',
-      '',
-      networkMissing.length ? networkMissing.map((item) => `- [${item.severity}] ${item.objectName}: ${item.field} - ${item.suggestedAction}`).join('\n') : '- No network documentation gaps.',
-    )
-  } else if (options.documentType === 'renewal report') {
-    body.push(
-      '',
-      '## Renewal Report',
-      '',
-      renewalItems.length
-        ? [
-            '| Type | Name | Vendor | Renewal status | Date | Attachment status |',
-            '| --- | --- | --- | --- | --- | --- |',
-            ...renewalItems.map((item) => {
-              const attachmentStatus = item.objectType === 'Contract'
-                ? buildContractDocumentStatus(contracts.find((contract) => contract.id === item.objectId)!, data, generatedAt).label
-                : 'n/a'
-              return `| ${item.objectType} | ${item.objectName} | ${item.vendorName} | ${item.label} | ${item.date || 'Not scheduled'} | ${attachmentStatus} |`
-            }),
-          ].join('\n')
-        : 'No renewal dates documented yet.',
-      '',
-      '## Recommended Next Actions',
-      renewalItems.filter((item) => item.state === 'expired' || item.state === 'within_30' || item.state === 'within_90').length
-        ? lines(renewalItems.filter((item) => item.state === 'expired' || item.state === 'within_30' || item.state === 'within_90').map((item) => `${item.objectName}: ${item.label}. Confirm ownership, renewal scope and commercial contact.`))
-        : '- No immediate renewal action required.',
-    )
-  } else if (options.documentType === 'support contact report') {
-    body.push(
-      '',
-      supportContactReportMarkdown(vendors, contracts, services, data),
-    )
-  } else if (options.documentType === 'workspace vendor/license overview') {
-    body.push(
-      '',
-      '## Vendor and License Overview',
-      '',
-      `Vendors: ${vendors.length}`,
-      `Licenses: ${licenses.length}`,
-      `Contracts: ${contracts.length}`,
-      '',
-      '## Vendors',
-      vendors.length ? lines(vendors.map((vendor) => `${vendor.name} (${vendorTypeLabel(vendor.vendorType)}) - ${vendor.supportEmail || vendor.supportPhone || 'support contact missing'}`)) : '- No vendors documented',
-      '',
-      '## Licenses',
-      licenses.length ? lines(licenses.map((license) => `${license.name} - ${licenseTypeLabel(license.licenseType)} - renewal ${license.renewalDate || license.expiryDate || 'not scheduled'}`)) : '- No licenses documented',
-      '',
-      '## Contracts',
-      contracts.length ? lines(contracts.map((contract) => `${contract.name} - ${contractTypeLabel(contract.contractType)} - renewal ${contract.renewalDate || contract.endDate || 'not scheduled'}`)) : '- No contracts documented',
-    )
-  } else if (options.documentType === 'vendor summary' && scopedVendor) {
-    body.push(
-      '',
-      `## Vendor: ${scopedVendor.name}`,
-      '',
-      `| Field | Value |`,
-      `| --- | --- |`,
-      `| Type | ${vendorTypeLabel(scopedVendor.vendorType)} |`,
-      `| Website | ${scopedVendor.website || 'Missing'} |`,
-      `| Support URL | ${scopedVendor.supportUrl || 'Missing'} |`,
-      `| Support email | ${scopedVendor.supportEmail || 'Missing'} |`,
-      `| Support phone | ${scopedVendor.supportPhone || 'Missing'} |`,
-      ...vendorSupportMarkdownRows(scopedVendor),
-      `| Account reference | ${scopedVendor.accountReference || 'Missing'} |`,
-      `| Credential location | ${scopedVendor.credentialLocation || 'Missing reference'} |`,
-      ...costMarkdownRows(scopedVendor),
-      ...reviewMarkdown(scopedVendor),
-      ...attachmentMarkdown(data, options.workspaceId, 'vendor', scopedVendor.id),
-      '',
-      '## Linked Assets and Services',
-      scopedVendor.linkedAssetIds.length ? lines(scopedVendor.linkedAssetIds.map((id) => data.assets.find((asset) => asset.id === id)?.name ?? id)) : '- No assets linked',
-      scopedVendor.linkedServiceIds.length ? lines(scopedVendor.linkedServiceIds.map((id) => data.services.find((service) => service.id === id)?.name ?? id)) : '- No services linked',
-      '',
-      '## Notes',
-      scopedVendor.notes || 'No vendor notes documented.',
-    )
-  } else if (options.documentType === 'license summary' && scopedLicense) {
-    body.push(
-      '',
-      `## License: ${scopedLicense.name}`,
-      '',
-      `| Field | Value |`,
-      `| --- | --- |`,
-      `| Product | ${scopedLicense.productName || 'Missing'} |`,
-      `| Type | ${licenseTypeLabel(scopedLicense.licenseType)} |`,
-      `| Vendor | ${vendors.find((vendor) => vendor.id === scopedLicense.vendorId)?.name ?? 'Missing'} |`,
-      `| Seats | ${scopedLicense.seatCount || 'Not seat based'} |`,
-      `| Renewal date | ${scopedLicense.renewalDate || 'Not scheduled'} |`,
-      `| Expiry date | ${scopedLicense.expiryDate || 'Not documented'} |`,
-      `| Portal | ${scopedLicense.portalUrl || 'Missing'} |`,
-      `| License location | ${scopedLicense.licenseLocation || 'Missing reference'} |`,
-      ...costMarkdownRows(scopedLicense),
-      ...reviewMarkdown(scopedLicense),
-      ...attachmentMarkdown(data, options.workspaceId, 'license', scopedLicense.id),
-      '',
-      '## Scope',
-      scopedLicense.assignedUserIds.length ? lines(scopedLicense.assignedUserIds.map((id) => data.users.find((user) => user.id === id)?.displayName ?? id)) : '- No assigned users linked',
-      scopedLicense.linkedServiceIds.length ? lines(scopedLicense.linkedServiceIds.map((id) => data.services.find((service) => service.id === id)?.name ?? id)) : '- No services linked',
-      '',
-      '## Notes',
-      scopedLicense.notes || 'No license notes documented. Do not store license keys in InfraBinder.',
-    )
-  } else if (options.documentType === 'contract summary' && scopedContract) {
-    body.push(
-      '',
-      `## Contract: ${scopedContract.name}`,
-      '',
-      `| Field | Value |`,
-      `| --- | --- |`,
-      `| Type | ${contractTypeLabel(scopedContract.contractType)} |`,
-      `| Vendor | ${vendors.find((vendor) => vendor.id === scopedContract.vendorId)?.name ?? 'Missing'} |`,
-      `| Start | ${scopedContract.startDate || 'Missing'} |`,
-      `| End | ${scopedContract.endDate || 'Missing'} |`,
-      `| Renewal | ${scopedContract.renewalDate || 'Not scheduled'} |`,
-      `| Support level | ${scopedContract.supportLevel || 'Missing'} |`,
-      ...contractEscalationMarkdownRows(scopedContract),
-      ...costMarkdownRows(scopedContract),
-      ...reviewMarkdown(scopedContract),
-      ...attachmentMarkdown(data, options.workspaceId, 'contract', scopedContract.id),
-      '',
-      '## SLA Notes',
-      scopedContract.slaNotes || 'No SLA notes documented.',
-      '',
-      '## Linked Services',
-      scopedContract.linkedServiceIds.length ? lines(scopedContract.linkedServiceIds.map((id) => data.services.find((service) => service.id === id)?.name ?? id)) : '- No services linked',
-    )
-  } else if (options.documentType === 'site handover' && scopedSite) {
-    const siteLocations = byWorkspace(data.locations, options.workspaceId).filter((location) => location.siteId === scopedSite.id)
-    const locationIds = siteLocations.map((location) => location.id)
-    const siteAssets = assets.filter((asset) => asset.siteId === scopedSite.id || locationIds.includes(asset.locationId) || (scopedSite.assetIds ?? []).includes(asset.id))
-    const siteAssetIds = siteAssets.map((asset) => asset.id)
-    const siteServices = services.filter((service) => service.assetIds.some((id) => siteAssetIds.includes(id)) || (scopedSite.serviceIds ?? []).includes(service.id))
-    const siteServiceIds = siteServices.map((service) => service.id)
-    const siteIssues = issues.filter((issue) => issue.linkedObjectIds.some((id) => siteAssetIds.includes(id) || locationIds.includes(id) || siteServiceIds.includes(id)))
-    const siteProcedures = procedures.filter((procedure) => procedure.relatedAssetIds.some((id) => siteAssetIds.includes(id)) || procedure.relatedServiceIds.some((id) => siteServiceIds.includes(id)))
-
-    body.push(
-      '',
-      `## Site: ${scopedSite.name}`,
-      '',
-      `| Field | Value |`,
-      `| --- | --- |`,
-      `| Type | ${scopedSite.type} |`,
-      `| Address | ${scopedSite.address || 'Missing'} |`,
-      `| Primary contact | ${scopedSite.primaryContact || 'Missing'} |`,
-      `| Quality | ${scopedSite.qualityScore ?? 0}% |`,
-      ...reviewMarkdown(scopedSite),
-      ...attachmentMarkdown(data, options.workspaceId, 'site', scopedSite.id),
-      '',
-      '## Locations',
-      siteLocations.length ? lines(siteLocations.map((location) => `${location.name} - ${location.type || 'type missing'}${location.floor ? `, floor ${location.floor}` : ''}${location.room ? `, room ${location.room}` : ''}`)) : '- No locations documented',
-      '',
-      '## Linked Assets',
-      siteAssets.length ? lines(siteAssets.map((asset) => `${asset.name} (${asset.assetType})`)) : '- No assets linked',
-      '',
-      '## Linked Services',
-      siteServices.length ? lines(siteServices.map((service) => `${service.name} (${service.criticality})`)) : '- No services linked',
-    )
-    if (options.includeKnownIssues) body.push('', '## Known Issues', siteIssues.length ? lines(siteIssues.map((issue) => `${issue.title}: ${issue.impact}`)) : '- None recorded')
-    if (options.includeProcedures) body.push('', '## Procedures', siteProcedures.length ? lines(siteProcedures.map((procedure) => `${procedure.title}: ${procedure.purpose}`)) : '- None linked')
-    if (options.includeMissingInfo) body.push('', '## Missing Information', missing.filter((item) => item.objectId === scopedSite.id || siteLocations.some((location) => location.id === item.objectId)).length ? lines(missing.filter((item) => item.objectId === scopedSite.id || siteLocations.some((location) => location.id === item.objectId)).map((item) => `${item.objectName}: ${item.field}`)) : '- No site/location gaps')
-  } else if (options.documentType === 'location overview' && scopedLocation) {
-    const locationAssets = assets.filter((asset) => asset.locationId === scopedLocation.id || (scopedLocation.assetIds ?? []).includes(asset.id))
-    const locationAssetIds = locationAssets.map((asset) => asset.id)
-    const locationServices = services.filter((service) => service.assetIds.some((id) => locationAssetIds.includes(id)) || (scopedLocation.serviceIds ?? []).includes(service.id))
-    const locationServiceIds = locationServices.map((service) => service.id)
-    const locationIssues = issues.filter((issue) => issue.linkedObjectIds.some((id) => id === scopedLocation.id || locationAssetIds.includes(id) || locationServiceIds.includes(id)) || (scopedLocation.knownIssueIds ?? []).includes(issue.id))
-    const locationProcedures = procedures.filter((procedure) => procedure.relatedAssetIds.some((id) => locationAssetIds.includes(id)) || procedure.relatedServiceIds.some((id) => locationServiceIds.includes(id)) || (scopedLocation.procedureIds ?? []).includes(procedure.id))
-
-    body.push(
-      '',
-      `## Location: ${scopedLocation.name}`,
-      '',
-      `| Field | Value |`,
-      `| --- | --- |`,
-      `| Site | ${getSiteName(data, scopedLocation.siteId)} |`,
-      `| Type | ${scopedLocation.type || 'Missing'} |`,
-      `| Floor | ${scopedLocation.floor || 'Missing'} |`,
-      `| Room | ${scopedLocation.room || 'Missing'} |`,
-      `| Quality | ${scopedLocation.qualityScore ?? 0}% |`,
-      ...reviewMarkdown(scopedLocation),
-      ...attachmentMarkdown(data, options.workspaceId, 'location', scopedLocation.id),
-      '',
-      '## Notes',
-      scopedLocation.notes || 'No location notes documented yet.',
-      '',
-      '## Linked Assets',
-      locationAssets.length ? lines(locationAssets.map((asset) => `${asset.name} (${asset.assetType})`)) : '- No assets linked',
-      '',
-      '## Linked Services',
-      locationServices.length ? lines(locationServices.map((service) => `${service.name} (${service.criticality})`)) : '- No services linked',
-    )
-    if (options.includeKnownIssues) body.push('', '## Known Issues', locationIssues.length ? lines(locationIssues.map((issue) => `${issue.title}: ${issue.impact}`)) : '- None recorded')
-    if (options.includeProcedures) body.push('', '## Procedures', locationProcedures.length ? lines(locationProcedures.map((procedure) => `${procedure.title}: ${procedure.purpose}`)) : '- None linked')
-    if (options.includeMissingInfo) body.push('', '## Missing Information', missing.filter((item) => item.objectId === scopedLocation.id).length ? lines(missing.filter((item) => item.objectId === scopedLocation.id).map((item) => `${item.field}: ${item.suggestedAction}`)) : '- No location gaps')
-  } else if (options.documentType === 'asset fiche' && scopedAsset) {
-    const relatedServices = scopedAsset.serviceIds.map((id) => services.find((service) => service.id === id)?.name ?? id)
-    const relatedProcedures = scopedAsset.procedureIds.map((id) => procedures.find((procedure) => procedure.id === id)?.title ?? id)
-    const relatedIssues = scopedAsset.knownIssueIds.map((id) => issues.find((issue) => issue.id === id)?.title ?? id)
-
-    const siteName = getSiteName(data, scopedAsset.siteId)
-    const locationName = getLocationName(data, scopedAsset.locationId)
-    const rackPosition = assetRackPosition(data, scopedAsset.id)
-
-    body.push(
-      '',
-      `## Asset: ${scopedAsset.name}`,
-      '',
-      `${scopedAsset.name} is documented as a ${scopedAsset.assetType.toLowerCase()} in ${siteName}, ${locationName}. This fiche is intended for support handover, troubleshooting context and documentation debt follow-up.`,
-      '',
-      `| Field | Value |`,
-      `| --- | --- |`,
-      `| Type | ${scopedAsset.assetType} |`,
-      `| Brand / model | ${scopedAsset.brand} ${scopedAsset.model} |`,
-      `| Site | ${siteName} |`,
-      `| Location | ${locationName} |`,
-      `| Rack position | ${rackPosition || 'Not documented'} |`,
-      `| Status | ${scopedAsset.status.replaceAll('_', ' ')} |`,
-      `| IP address | ${scopedAsset.ipAddress} |`,
-      `| Asset tag | ${scopedAsset.assetTag} |`,
-      `| Serial number | ${scopedAsset.serialNumber || 'Missing' } |`,
-      `| Quality | ${scopedAsset.qualityScore}% |`,
-      ...reviewMarkdown(scopedAsset),
-      ...attachmentMarkdown(data, options.workspaceId, 'asset', scopedAsset.id),
-    )
-    if (options.includeRelations) {
-      body.push(
-        '',
-        '## Relationship Overview',
-        relatedServices.length ? lines(relatedServices.map((service) => `Service: ${service}`)) : '- No services linked',
-        relatedProcedures.length ? lines(relatedProcedures.map((procedure) => `Procedure: ${procedure}`)) : '- No procedures linked',
-        relatedIssues.length ? lines(relatedIssues.map((issue) => `Known issue: ${issue}`)) : '- No known issues linked',
-      )
-    }
-    if (options.includeKnownIssues) {
-      body.push(
-        '',
-        '## Known Issues',
-        relatedIssues.length
-          ? issues
-              .filter((issue) => scopedAsset.knownIssueIds.includes(issue.id))
-              .map((issue) => `- ${issue.title}: ${issue.impact} Workaround: ${issue.workaround}`)
-              .join('\n')
-          : '- None recorded',
-      )
-    }
-    if (options.includeProcedures) {
-      body.push(
-        '',
-        '## Linked Procedures',
-        relatedProcedures.length
-          ? procedures
-              .filter((procedure) => scopedAsset.procedureIds.includes(procedure.id))
-              .map((procedure) => `- ${procedure.title}: ${procedure.purpose} Verification: ${procedure.verification}`)
-              .join('\n')
-          : '- None linked',
-      )
-    }
-    if (options.includeMissingInfo) {
-      body.push(
-        '',
-        '## Missing Information Checklist',
-        scopedAsset.missingFields.length ? scopedAsset.missingFields.map((field) => `- [ ] ${field} - add before external handover or vendor escalation.`).join('\n') : '- [x] No missing fields',
-      )
-    }
-  } else if (options.documentType === 'service description' && scopedService) {
-    body.push(
-      '',
-      `## Service: ${scopedService.name}`,
-      '',
-      scopedService.purpose,
-      '',
-      `Criticality: ${scopedService.criticality}`,
-      `Owner: ${scopedService.owner}`,
-      `Quality: ${scopedService.qualityScore}%`,
-      ...reviewMarkdown(scopedService),
-      ...attachmentMarkdown(data, options.workspaceId, 'service', scopedService.id),
-      '',
-      '## Dependencies',
-      lines(scopedService.dependencies),
-      '',
-      '## Escalation Matrix',
-      `| Field | Value |`,
-      `| --- | --- |`,
-      `| Escalation owner | ${scopedService.escalationOwner || 'Not documented'} |`,
-      `| Escalation email | ${scopedService.escalationEmail || 'Not documented'} |`,
-      `| Escalation phone | ${scopedService.escalationPhone || 'Not documented'} |`,
-      `| Escalation hours | ${scopedService.escalationHours || 'Not documented'} |`,
-      `| Escalation notes | ${scopedService.escalation || 'Not documented'} |`,
-    )
-    if (options.includeRelations) body.push('', '## Related Assets', lines(scopedService.assetIds.map((id) => assets.find((asset) => asset.id === id)?.name ?? id)))
-    if (options.includeProcedures) body.push('', '## Procedures', lines(scopedService.procedureIds.map((id) => procedures.find((procedure) => procedure.id === id)?.title ?? id)))
-    if (options.includeKnownIssues) body.push('', '## Known Issues', scopedService.knownIssueIds.length ? lines(scopedService.knownIssueIds.map((id) => issues.find((issue) => issue.id === id)?.title ?? id)) : '- None recorded')
-    if (options.includeMissingInfo) body.push('', '## Missing Information', scopedService.missingFields.length ? lines(scopedService.missingFields) : '- No missing fields')
-  } else if (options.documentType === 'procedure document' && scopedProcedure) {
-    body.push(
-      '',
-      `## Procedure: ${scopedProcedure.title}`,
-      '',
-      scopedProcedure.purpose,
-      ...reviewMarkdown(scopedProcedure),
-      ...attachmentMarkdown(data, options.workspaceId, 'procedure', scopedProcedure.id),
-      '',
-      '## When to Use',
-      scopedProcedure.whenToUse,
-      '',
-      '## Requirements',
-      lines(scopedProcedure.requirements),
-      '',
-      '## Steps',
-      procedureStepsMarkdown(scopedProcedure),
-      '',
-      '## Verification',
-      scopedProcedure.verification,
-      '',
-      '## Escalation',
-      scopedProcedure.escalation,
-    )
-  } else {
-    body.push(
-      '',
-      '## Workspace Overview',
-      '',
-      `Support level: ${workspace.supportLevel}`,
-      `Documentation quality: ${workspace.qualityScore}%`,
-      `Sites: ${byWorkspace(data.sites, options.workspaceId).length}`,
-      `Users: ${byWorkspace(data.users, options.workspaceId).length}`,
-      `Assets: ${assets.length}`,
-      `Services: ${services.length}`,
-      `Vendors: ${vendors.length}`,
-      `Licenses: ${licenses.length}`,
-      `Contracts: ${contracts.length}`,
-      ...reviewMarkdown(workspace),
-      ...attachmentMarkdown(data, options.workspaceId, 'workspace', workspace.id),
-      '',
-      '## Services',
-      lines(services.map((service) => `${service.name} (${service.criticality})`)),
-      '',
-      '## Vendors and Renewals',
-      renewalItems.length ? lines(renewalItems.map((item) => `${item.objectName} (${item.objectType}) - ${item.label}${item.date ? ` on ${item.date}` : ''}`)) : '- No renewals documented',
-      '',
-      '## Critical Documentation Debt',
-      lines(missing.filter((item) => item.severity === 'critical').map((item) => `${item.objectName}: ${item.field}`)),
-      '',
-      '## Known Issues',
-      lines(issues.map((issue) => `${issue.title}: ${issue.impact}`)),
-      '',
-      '## Open Capture Notes / Unprocessed Knowledge',
-      captureNotes.filter((note) => isActiveCaptureStatus(note.status)).length
-        ? lines(captureNotes.filter((note) => isActiveCaptureStatus(note.status)).map((note) => `${note.title ? `${note.title}: ` : ''}${note.rawText}`))
-        : '- No open capture notes',
-    )
+  const recordScope = recordScopes[options.scope]
+  const scoped = recordScope && options.scopeId ? scopeRecordData(all, recordScope, options.scopeId) : undefined
+  const gaps = buildMissingInformation(all, workspace.id)
+  const context: Context = {
+    data: all,
+    options,
+    workspace,
+    missing: scoped ? gaps.filter((item) => scoped.ids.has(item.objectId)) : gaps,
+    compact: options.detailLevel === 'compact',
+    extended: options.detailLevel === 'extended',
+    generatedAt,
   }
+  // A fiche describes one record and names everything it links to; the other documents list what is in scope.
+  const isFiche = options.documentType === 'asset fiche' || options.documentType === 'service description'
+  const body = builders[options.documentType](scoped && !isFiche ? { ...context, data: scoped.data } : context)
+  const hasNetwork = documentTypeRules[options.documentType].sections.includes('includeNetworkSummary') && options.includeNetworkSummary
+  return [...header, ...body, ...(hasNetwork ? section('Network Summary', networkSummary(scoped?.data ?? all)) : [])].join('\n')
+}
 
-  if (options.includeNetworkSummary) {
-    body.push('', '## Network Summary', networkSummaryMarkdown(data, options.workspaceId))
+const section = (title: string, ...content: string[]) => ['', `## ${title}`, ...content]
+
+const builders: Record<DocumentType, (context: Context) => string[]> = {
+  'user fiche': userFiche,
+  'asset fiche': assetFiche,
+  'service description': serviceDescription,
+  'procedure document': procedureDocument,
+  'known issues report': knownIssuesReport,
+  'missing information report': missingInformationReport,
+  'site handover': (context) => placeDocument(context, find(context.data.sites, context), 'site'),
+  'location overview': (context) => placeDocument(context, find(context.data.locations, context), 'location'),
+  'vendor summary': vendorSummary,
+  'license summary': licenseSummary,
+  'contract summary': contractSummary,
+  'renewal report': renewalReport,
+  'support contact report': supportContactReport,
+  'workspace vendor/license overview': supplierOverview,
+  'network overview': networkOverview,
+  'vlan/subnet overview': (context) => networkSection(context, 'VLAN and Subnet Overview', vlanTypes),
+  'switch port summary': (context) => [...section('Switch Port Summary', '', ...portTables(context)), ...networkSection(context, 'Switches, Ports and Patch Panels', switchTypes)],
+  'wifi/ap overview': (context) => networkSection(context, 'WiFi and Access Point Overview', wifiTypes),
+  'firewall/internet summary': (context) => networkSection(context, 'Firewall and Internet Summary', internetTypes),
+  'network missing information report': (context) => section('Network Missing Information Report', '', networkGapLines(networkGaps(context), context.compact), ...(context.extended ? ['', ...impactLines(networkGaps(context))] : [])),
+  'workspace handover': workspaceHandover,
+}
+
+/** The scope was validated before a builder runs, so the record exists. */
+const find = <T extends { id: string }>(items: T[], { options }: Context) => items.find((item) => item.id === options.scopeId) as T
+
+const linked = <T extends { id: string }>(items: T[], ids: string[] | undefined, back: (item: T) => boolean = () => false) =>
+  items.filter((item) => ids?.includes(item.id) || back(item))
+
+function metadata({ data, options, compact }: Context, entity: ReviewMetadata & { id: string; updatedAt?: string }, type: AttachmentLinkedObjectType) {
+  return compact ? [] : [
+    ...section('Review Metadata', reviewLines(entity)),
+    ...section('Attachments / Evidence', attachmentLines(filterAttachmentsForObject(data, options.workspaceId, type, entity.id))),
+  ]
+}
+
+function notes({ options }: Context, entries: Array<[string, string | undefined]>, title = 'Support Notes') {
+  const filled = entries.filter(([, value]) => value?.trim())
+  return options.includeSupportNotes ? section(title, bullets(filled.map(([label, value]) => `${label}: ${value}`), 'No support notes documented.')) : []
+}
+
+function issueSection({ options, compact, extended }: Context, issues: KnownIssue[], title = 'Known Issues') {
+  return options.includeKnownIssues ? section(title, bullets(issues.map((issue) => [
+    `${issue.title}: ${issue.impact}${compact ? '' : ` Workaround: ${documented(issue.workaround)}`}`,
+    ...(extended ? [`  - Symptoms: ${documented(issue.symptoms)}`, `  - Permanent fix: ${documented(issue.permanentFix)}`] : []),
+  ].join('\n')), 'None recorded')) : []
+}
+
+function procedureSection({ options, compact, extended }: Context, procedures: Procedure[], title = 'Procedures') {
+  if (!options.includeProcedures) return []
+  return [
+    ...section(title, bullets(procedures.map((item) => compact ? item.title : `${item.title}: ${item.purpose} Verification: ${documented(item.verification)}`), 'None linked')),
+    ...(extended ? procedures.flatMap((item) => ['', `### Steps: ${item.title}`, procedureStepsMarkdown(item)]) : []),
+  ]
+}
+
+function gapSection({ options, extended }: Context, items: MissingInformationItem[], title = 'Missing Information') {
+  return options.includeMissingInfo ? section(title, bullets(items.map((item) => `${item.objectName}: ${item.field}${extended ? ` - ${item.suggestedAction}` : ''}`), 'No missing information.')) : []
+}
+
+function fieldGapSection({ options }: Context, fields: string[]) {
+  return options.includeMissingInfo ? section('Missing Information Checklist', fields.length
+    ? fields.map((field) => `- [ ] ${field} - add before external handover or vendor escalation.`).join('\n')
+    : '- [x] No missing fields') : []
+}
+
+const assetLine = (asset: Asset, { data, compact, extended, options }: Context) => compact ? asset.name : [
+  `${asset.name} (${asset.assetType}) - ${asset.ipAddress || 'no IP address'} - ${asset.status.replaceAll('_', ' ')}`,
+  ...(extended ? [
+    `  - Location: ${nameOf(data.locations, asset.locationId) || 'Not documented'}`,
+    `  - Serial number / asset tag: ${documented(asset.serialNumber)} / ${documented(asset.assetTag)}`,
+    ...(options.includeSupportNotes && asset.notes ? [`  - Notes: ${asset.notes}`] : []),
+  ] : []),
+].join('\n')
+
+const serviceLine = (service: Service, { compact, extended }: Context) => compact ? service.name : [
+  `${service.name} (${service.criticality}) - owner ${documented(service.owner, 'not documented')}`,
+  ...(extended ? [`  - Purpose: ${documented(service.purpose)}`, `  - Escalation: ${[service.escalationOwner, service.escalationEmail, service.escalationPhone, service.escalation].filter(Boolean).join(', ') || 'Not documented'}`] : []),
+].join('\n')
+
+const contractLine = (contract: Contract, { data, extended }: Context) => `${contract.name} (${contractTypeLabel(contract.contractType)}) - ${nameOf(data.vendors, contract.vendorId) || 'no vendor linked'} - ends ${contract.endDate || 'not documented'}${extended ? `\n  - Support level: ${documented(contract.supportLevel)}\n  - Escalation: ${[contract.escalationContactName, contract.escalationContactEmail, contract.escalationContactPhone].filter(Boolean).join(', ') || 'Not documented'}` : ''}`
+
+type Coverage = { linkedAssetIds: string[]; linkedServiceIds: string[] }
+function supplierLines(context: Context, covers: (item: Coverage) => boolean) {
+  const { contracts, licenses, vendors } = context.data
+  return [
+    ...contracts.filter(covers).map((item) => `Contract: ${contractLine(item, context)}`),
+    ...licenses.filter(covers).map((item) => `License: ${item.name} (${licenseTypeLabel(item.licenseType)})`),
+    ...vendors.filter(covers).map((item) => `Vendor: ${item.name} - ${item.supportEmail || item.supportPhone || 'support contact missing'}`),
+  ]
+}
+
+function assetFiche(context: Context) {
+  const { data, options, compact } = context
+  const asset = find(data.assets, context)
+  const site = nameOf(data.sites, asset.siteId)
+  const location = nameOf(data.locations, asset.locationId)
+  const services = linked(data.services, asset.serviceIds, (item) => item.assetIds.includes(asset.id))
+  const procedures = linked(data.procedures, asset.procedureIds, (item) => item.relatedAssetIds.includes(asset.id))
+  const issues = linked(data.knownIssues, asset.knownIssueIds, (item) => item.linkedObjectIds.includes(asset.id))
+  const place = [site, location].filter(Boolean).join(', ')
+  return [
+    ...section(`Asset: ${asset.name}`, '', ...(compact ? [] : [`${asset.name} is documented as a ${asset.assetType.toLowerCase()}${place ? ` in ${place}` : ''}. This fiche is intended for support handover, troubleshooting context and documentation debt follow-up.`, '']), fieldTable([
+      ['Type', asset.assetType],
+      ['Brand / model', `${asset.brand} ${asset.model}`],
+      ['Site', site],
+      ['Location', location],
+      ['Rack position', assetRackPosition(data, asset.id)],
+      ['Status', asset.status.replaceAll('_', ' ')],
+      ['Assigned user', documented(nameOf(data.users, asset.assignedUserId), 'Not assigned')],
+      ['IP address', asset.ipAddress],
+      ['MAC address', asset.macAddress],
+      ['Asset tag', asset.assetTag],
+      ['Serial number', documented(asset.serialNumber, 'Missing')],
+      ['Quality', `${asset.qualityScore}%`],
+    ])),
+    ...metadata(context, asset, 'asset'),
+    ...notes(context, [['Notes', asset.notes]]),
+    ...(options.includeRelations ? section('Relationship Overview',
+      bullets(services.map((item) => `Service: ${serviceLine(item, context)}`), 'No services linked'),
+      bullets(procedures.map((item) => `Procedure: ${item.title}`), 'No procedures linked'),
+      bullets(issues.map((item) => `Known issue: ${item.title}`), 'No known issues linked'),
+      ...(compact ? [] : [bullets(supplierLines(context, (item) => item.linkedAssetIds.includes(asset.id)), 'No contracts, licenses or vendors linked')])) : []),
+    ...issueSection(context, issues),
+    ...procedureSection(context, procedures, 'Linked Procedures'),
+    ...fieldGapSection(context, asset.missingFields),
+  ]
+}
+
+function userFiche(context: Context) {
+  const { data, options } = context
+  const user = find(data.users, context)
+  const assets = linked(data.assets, user.assetIds, (item) => item.assignedUserId === user.id)
+  const services = linked(data.services, user.serviceIds)
+  const licenses = data.licenses.filter((item) => item.assignedUserIds.includes(user.id))
+  const issues = data.knownIssues.filter((item) => item.linkedObjectIds.includes(user.id) || assets.some((asset) => asset.knownIssueIds.includes(item.id) || item.linkedObjectIds.includes(asset.id)))
+  const procedures = data.procedures.filter((item) => assets.some((asset) => asset.procedureIds.includes(item.id)) || services.some((service) => service.procedureIds.includes(item.id)))
+  const site = nameOf(data.sites, user.siteId)
+  const location = nameOf(data.locations, user.locationId)
+  const gaps = Object.entries({ Email: user.email, Role: user.role, Department: user.department, 'Site or location': site || location, 'Linked assets or services': assets.length || services.length, 'Access notes': user.accessNotes, 'Support notes': user.supportNotes })
+  return [
+    ...section(`User: ${user.displayName}`, '', fieldTable([
+      ['Username', user.username],
+      ['Email', user.email],
+      ['Role', user.role],
+      ['Department', user.department],
+      ['Site', site],
+      ['Location', location],
+      ['Quality', `${user.qualityScore}%`],
+    ])),
+    ...metadata(context, user, 'user'),
+    ...notes(context, [['Access notes', user.accessNotes], ['Support notes', user.supportNotes]]),
+    ...(options.includeRelations ? [
+      ...section('Devices and Assets', bullets(assets.map((item) => assetLine(item, context)), 'No assets linked')),
+      ...section('Services', bullets(services.map((item) => serviceLine(item, context)), 'No services linked')),
+      ...section('Licenses', bullets(licenses.map((item) => `${item.name} (${licenseTypeLabel(item.licenseType)})`), 'No licenses assigned')),
+    ] : []),
+    ...issueSection(context, issues),
+    ...procedureSection(context, procedures),
+    ...fieldGapSection(context, gaps.filter(([, value]) => !String(value || '').trim()).map(([field]) => field)),
+  ]
+}
+
+function serviceDescription(context: Context) {
+  const { data, options, compact } = context
+  const service = find(data.services, context)
+  const assets = linked(data.assets, service.assetIds, (item) => item.serviceIds.includes(service.id))
+  return [
+    ...section(`Service: ${service.name}`, '', documented(service.purpose, 'No purpose documented.'), '', `Criticality: ${service.criticality}`, `Owner: ${documented(service.owner)}`, `Quality: ${service.qualityScore}%`),
+    ...metadata(context, service, 'service'),
+    ...notes(context, [['Notes', service.notes]]),
+    ...section('Dependencies', bullets(service.dependencies, 'No dependencies documented')),
+    ...section('Escalation Matrix', fieldTable([
+      ['Escalation owner', service.escalationOwner],
+      ['Escalation email', service.escalationEmail],
+      ['Escalation phone', service.escalationPhone],
+      ['Escalation hours', service.escalationHours],
+      ['Escalation notes', service.escalation],
+    ])),
+    ...(options.includeRelations ? [
+      ...section('Related Assets', bullets(assets.map((item) => assetLine(item, context)), 'No assets linked')),
+      ...(compact ? [] : section('Vendors, Licenses and Contracts', bullets(supplierLines(context, (item) => item.linkedServiceIds.includes(service.id)), 'None linked'))),
+    ] : []),
+    ...procedureSection(context, linked(data.procedures, service.procedureIds, (item) => item.relatedServiceIds.includes(service.id))),
+    ...issueSection(context, linked(data.knownIssues, service.knownIssueIds, (item) => item.linkedObjectIds.includes(service.id))),
+    ...fieldGapSection(context, service.missingFields),
+  ]
+}
+
+function procedureDocument(context: Context) {
+  const { data, options, extended } = context
+  const procedure = find(data.procedures, context)
+  const runs = data.procedureRuns.filter((item) => item.procedureId === procedure.id)
+  const commands = data.commandSnippets.filter((item) => item.relatedProcedureIds.includes(procedure.id))
+  return [
+    ...section(`Procedure: ${procedure.title}`, '', documented(procedure.purpose, 'No purpose documented.')),
+    ...metadata(context, procedure, 'procedure'),
+    ...section('When to Use', documented(procedure.whenToUse)),
+    ...section('Requirements', bullets(procedure.requirements, 'None documented')),
+    ...section('Steps', procedureStepsMarkdown(procedure)),
+    ...section('Verification', documented(procedure.verification)),
+    ...section('Escalation', documented(procedure.escalation)),
+    ...(options.includeRelations ? section('Applies To',
+      bullets(linked(data.assets, procedure.relatedAssetIds, (item) => item.procedureIds.includes(procedure.id)).map((item) => `Asset: ${item.name}`), 'No assets linked'),
+      bullets(linked(data.services, procedure.relatedServiceIds, (item) => item.procedureIds.includes(procedure.id)).map((item) => `Service: ${item.name}`), 'No services linked')) : []),
+    ...issueSection(context, data.knownIssues.filter((item) => item.procedureIds.includes(procedure.id) || item.linkedObjectIds.includes(procedure.id))),
+    ...fieldGapSection(context, procedure.missingFields),
+    ...(extended ? [
+      ...section('Command Snippets', commands.map((item) => `### ${item.title}\n${documented(item.description)}\n\n\`\`\`\n${item.command}\n\`\`\``).join('\n\n') || '- No command snippets linked.'),
+      ...section('Run History', bullets(runs.map((item) => `${item.startedAt}: ${item.status.replaceAll('_', ' ')} - ${item.verificationNotes || 'no verification notes'}`), 'No runs recorded.')),
+    ] : []),
+  ]
+}
+
+function knownIssuesReport(context: Context) {
+  const { data, options, compact, extended } = context
+  const issues = options.scope === 'known issue' ? [find(data.knownIssues, context)] : data.knownIssues
+  const targets = [...data.assets, ...data.services, ...data.procedures, ...data.locations, ...data.networkObjects]
+  const status = (issue: KnownIssue) => issue.status.replaceAll('_', ' ')
+  const affects = (issue: KnownIssue) => linkedNames([...new Set([...issue.linkedObjectIds, ...[...data.assets, ...data.services].filter((item) => item.knownIssueIds.includes(issue.id)).map((item) => item.id)])], targets)
+  if (compact) {
+    return section('Known Issues Report', '', table(['Issue', 'Status', ...(options.includeRelations ? ['Affects'] : []), 'Workaround'], issues.map((issue) =>
+      [issue.title, status(issue), ...(options.includeRelations ? [affects(issue)] : []), documented(issue.workaround)]), 'No known issues documented.'))
   }
-
-  return [...header, ...body].join('\n')
-}
-
-function networkOverviewMarkdown(data: InfraData, workspaceId: string) {
-  const overview = buildNetworkOverview(data, workspaceId)
   return [
-    `VLANs: ${overview.vlans}`,
-    `Subnets: ${overview.subnets}`,
-    `Switches: ${overview.switches}`,
-    `Documented ports: ${overview.documentedPorts}`,
-    `WiFi/AP records: ${overview.wifi}`,
-    `Firewalls/internet lines: ${overview.firewallsAndInternet}`,
-    `DNS/DHCP records: ${overview.dnsDhcp}`,
-    `IP registry records: ${overview.ipRecords}`,
-    `IP conflicts: ${overview.ipConflicts}`,
-    `Network missing info: ${overview.missingInfo}`,
-    '',
-    '## VLANs and Subnets',
-    networkListMarkdown(data, networkObjectsForWorkspace(data, workspaceId).filter((item) => item.networkType === 'vlan' || item.networkType === 'subnet' || item.networkType === 'dhcp_scope')),
-    '',
-    '## Switches and Ports',
-    switchPortMatrixMarkdown(data, workspaceId),
-    '',
-    patchPanelMappingMarkdown(data, workspaceId),
-    '',
-    rackLayoutMarkdown(data, workspaceId),
-    '',
-    networkListMarkdown(data, networkObjectsForWorkspace(data, workspaceId).filter((item) => item.networkType === 'switch' || item.networkType === 'switch_port' || item.networkType === 'patch_panel' || item.networkType === 'patch_port')),
-    '',
-    '## WiFi and Access Points',
-    networkListMarkdown(data, networkObjectsForWorkspace(data, workspaceId).filter((item) => item.networkType === 'access_point' || item.networkType === 'ssid')),
-    '',
-    '## Firewalls and Internet',
-    networkListMarkdown(data, networkObjectsForWorkspace(data, workspaceId).filter((item) => item.networkType === 'firewall' || item.networkType === 'internet_line')),
-    '',
-    '## IP Address Registry',
-    ipRegistryMarkdown(data, workspaceId),
-    '',
-    '## Subnet and VLAN Usage',
-    subnetVlanUsageMarkdown(data, workspaceId),
-  ].join('\n')
+    ...section('Known Issues Report', '', `Open: ${issues.filter((issue) => issue.status !== 'resolved').length}`, `Resolved: ${issues.filter((issue) => issue.status === 'resolved').length}`),
+    ...(issues.length ? issues.flatMap((issue) => ['', `### ${issue.title}`, bullets([
+      `Status: ${status(issue)}`,
+      ...(options.includeRelations ? [`Affects: ${affects(issue)}`] : []),
+      `Symptoms: ${documented(issue.symptoms)}`,
+      `Impact: ${documented(issue.impact)}`,
+      `Workaround: ${documented(issue.workaround)}`,
+      `Permanent fix: ${documented(issue.permanentFix)}`,
+      `Last observed: ${documented(issue.lastObserved)}`,
+      ...(options.includeProcedures ? [`Procedures: ${linkedNames(issue.procedureIds, data.procedures)}`] : []),
+    ], ''), ...(extended ? [reviewLines(issue)] : [])]) : ['', '- No known issues documented.']),
+  ]
 }
 
-function networkSummaryMarkdown(data: InfraData, workspaceId: string) {
-  const networkObjects = networkObjectsForWorkspace(data, workspaceId)
-  return networkObjects.length
-    ? lines(networkObjects.map((item) => `${item.name} (${networkTypeLabel(item.networkType)})${item.cidr ? ` - ${item.cidr}` : item.ipAddress ? ` - ${item.ipAddress}` : item.vlanId ? ` - VLAN ${item.vlanId}` : ''}`))
-    : lines(data.assets.filter((asset) => asset.ipAddress && asset.ipAddress !== 'N/A').map((asset) => `${asset.name} - ${asset.ipAddress}`))
-}
+const impactLines = (items: MissingInformationItem[]) => ['### Impact', bullets([...new Set(items.map((item) => item.impact))], 'None')]
 
-function switchPortMatrixMarkdown(data: InfraData, workspaceId: string) {
-  const matrix = buildSwitchPortMatrix(data, workspaceId)
-  if (!matrix.rows.length) return '### Switch Port Matrix\n- No switch ports documented.'
+function missingInformationReport({ missing, compact, extended }: Context) {
+  const bySeverity = (severity: MissingInformationItem['severity']) => missing.filter((item) => item.severity === severity)
+  const line = (item: MissingInformationItem) => `${item.objectType} ${item.objectName}: ${item.field}${compact ? '' : ` - ${item.suggestedAction}`}${extended ? `\n  - Impact: ${item.impact}` : ''}`
   return [
-    '### Switch Port Matrix',
-    '| Switch | Port | Status | VLAN | Patch panel | Location | Asset | Review | Missing info |',
-    '| --- | --- | --- | --- | --- | --- | --- | --- | --- |',
-    ...matrix.rows.map((row) => `| ${row.switchName} | ${row.portLabel} | ${row.status} | ${row.vlanId ?? 'Not documented'} | ${row.patchPanelName || 'Not linked'} | ${row.locationNames.join(', ') || 'None linked'} | ${row.assetNames.join(', ') || 'None linked'} | ${row.reviewStatus} | ${row.missingInfo.join(', ') || 'None'} |`),
-    '',
-    '### Missing Port Labels / Relations',
-    matrix.missingLabels.length ? matrix.missingLabels.map((row) => `- ${row.switchName} ${row.portLabel}: ${row.missingInfo.join(', ') || 'Missing port label'}`).join('\n') : '- No switch port label or relation gaps.',
-  ].join('\n')
+    ...section('Missing Information Report', '', table(['Severity', 'Open items'], [
+      ['Critical', bySeverity('critical').length], ['Important', bySeverity('important').length], ['Low', bySeverity('low').length], ['Total', missing.length],
+    ])),
+    ...section('Critical', bullets(bySeverity('critical').map(line), 'No critical gaps.')),
+    ...section('Important', bullets(bySeverity('important').map(line), 'No important gaps.')),
+    ...section('Low', bullets(bySeverity('low').map(line), 'No low-priority gaps.')),
+  ]
 }
 
-function patchPanelMappingMarkdown(data: InfraData, workspaceId: string) {
-  const mapping = buildPatchPanelMapping(data, workspaceId)
-  if (!mapping.rows.length) return '### Patch Panel Mapping\n- No patch panel ports documented.'
+function placeDocument(context: Context, place: Site | Location, type: 'site' | 'location') {
+  const { data, options, compact, missing } = context
+  const site = type === 'site' ? place as Site : undefined
+  const location = type === 'location' ? place as Location : undefined
+  const describe = (item: Location) => `${item.name} - ${item.type || 'type missing'}${item.floor ? `, floor ${item.floor}` : ''}${item.room ? `, room ${item.room}` : ''}${options.includeSupportNotes && !compact && item.notes ? ` - ${item.notes}` : ''}`
   return [
-    '### Patch Panel Mapping',
-    '| Patch panel | Patch port | Switch | Switch port | Location | Asset | Review | Missing info |',
-    '| --- | --- | --- | --- | --- | --- | --- | --- |',
-    ...mapping.rows.map((row) => `| ${row.patchPanelName} | ${row.patchPortLabel} | ${row.switchName} | ${row.switchPortLabel} | ${row.locationNames.join(', ') || 'None linked'} | ${row.assetNames.join(', ') || 'None linked'} | ${row.reviewStatus} | ${row.missingInfo.join(', ') || 'None'} |`),
-    '',
-    '### Missing Patch Labels / Physical Links',
-    mapping.missingLabels.length ? mapping.missingLabels.map((row) => `- ${row.patchPanelName} ${row.patchPortLabel}: ${row.missingInfo.join(', ') || 'Missing patch port label'}`).join('\n') : '- No patch panel label or physical-link gaps.',
-  ].join('\n')
+    ...section(`${site ? 'Site' : 'Location'}: ${place.name}`, '', fieldTable([
+      ...(location ? [['Site', nameOf(data.sites, location.siteId)]] as Array<[string, unknown]> : []),
+      ['Type', documented(place.type, 'Missing')],
+      ...(site ? [['Address', documented(site.address, 'Missing')], ['Primary contact', documented(site.primaryContact, 'Missing')]] as Array<[string, unknown]> : []),
+      ...(location ? [['Floor', documented(location.floor, 'Missing')], ['Room', documented(location.room, 'Missing')]] as Array<[string, unknown]> : []),
+      ['Quality', `${place.qualityScore ?? 0}%`],
+    ])),
+    ...metadata(context, place, type),
+    ...notes(context, [['Notes', place.notes]]),
+    ...(site ? section('Locations', bullets(data.locations.filter((item) => item.siteId === site.id).map(describe), 'No locations documented')) : []),
+    ...(options.includeRelations ? [
+      ...section('Linked Assets', bullets(data.assets.map((item) => assetLine(item, context)), 'No assets linked')),
+      ...section('Linked Services', bullets(data.services.map((item) => serviceLine(item, context)), 'No services linked')),
+      ...section('Users', bullets(data.users.map((item) => compact ? item.displayName : `${item.displayName} (${item.role || 'role missing'}) - ${item.email || 'no email'}`), 'No users linked')),
+      ...(compact ? [] : section('Vendors, Licenses and Contracts', bullets(supplierLines(context, () => true), 'None linked'))),
+    ] : []),
+    ...issueSection(context, data.knownIssues),
+    ...procedureSection(context, data.procedures),
+    ...gapSection(context, missing),
+  ]
 }
 
-function rackLayoutMarkdown(data: InfraData, workspaceId: string) {
-  const layout = buildRackLayout(data, workspaceId)
-  if (!layout.racks.length) return '### Rack Layout\n- No racks documented.'
-  const rows = layout.units.length
-    ? layout.units.map((unit) => `| ${unit.rackName} | U${unit.unit} | ${unit.assetName || unit.label || 'No asset linked'} | ${unit.assetType || 'Rack note'} | ${unit.notes || 'No notes'} |`)
-    : ['| No rack units documented | - | - | - | Add unit positions for rack-mounted assets. |']
-  const missing = layout.missingRackPositions.length
-    ? layout.missingRackPositions.map((item) => `- ${item.objectName}: ${item.suggestedAction}`).join('\n')
-    : '- No rack-mounted asset position gaps.'
+type Costs = { costEstimate?: number; currency?: string; billingCycle?: string; costCenter?: string; budgetOwner?: string }
+const costRows = (item: Costs): Array<[string, unknown]> => [
+  ['Cost estimate', item.costEstimate !== undefined ? `${item.currency || 'Currency not set'} ${item.costEstimate}` : ''],
+  ['Billing cycle', item.billingCycle],
+  ['Cost center', item.costCenter],
+  ['Budget owner', item.budgetOwner],
+]
+
+function supplierDocument(context: Context, record: Coverage & ReviewMetadata & { id: string; updatedAt?: string }, title: string, type: 'vendor' | 'license' | 'contract', fields: Array<[string, unknown]>, noteEntries: Array<[string, string | undefined]>, related: string[] = []) {
+  const { data, options, missing } = context
+  const assets = linked(data.assets, record.linkedAssetIds)
+  const services = linked(data.services, record.linkedServiceIds)
   return [
-    '### Rack Layout',
-    '| Rack | Unit | Asset / label | Type | Notes |',
-    '| --- | --- | --- | --- | --- |',
-    ...rows,
-    '',
-    '### Rack Position Gaps',
-    missing,
-  ].join('\n')
+    ...section(title, '', fieldTable(fields)),
+    ...metadata(context, record, type),
+    ...notes(context, noteEntries),
+    ...(options.includeRelations ? [
+      ...section('Linked Assets and Services', bullets(assets.map((item) => assetLine(item, context)), 'No assets linked'), bullets(services.map((item) => serviceLine(item, context)), 'No services linked')),
+      ...(related.length ? section('Related Records', bullets(related, '')) : []),
+    ] : []),
+    ...issueSection(context, data.knownIssues.filter((issue) => issue.linkedObjectIds.some((id) => record.linkedAssetIds.includes(id) || record.linkedServiceIds.includes(id)))),
+    ...gapSection(context, missing.filter((item) => item.objectId === record.id)),
+  ]
 }
 
-function networkListMarkdown(data: InfraData, items: NetworkObject[]) {
-  return items.map((item) => [
-    `### ${item.name}`,
-    `- Type: ${networkTypeLabel(item.networkType)}`,
-    `- Status: ${item.status}`,
-    item.siteId ? `- Site: ${getSiteName(data, item.siteId)}` : '- Site: Not linked',
-    item.locationId ? `- Location: ${getLocationName(data, item.locationId)}` : '- Location: Not linked',
-    item.vlanId ? `- VLAN ID: ${item.vlanId}` : '',
-    item.cidr ? `- CIDR: ${item.cidr}` : '',
-    item.gateway ? `- Gateway: ${item.gateway}` : '',
-    item.dnsName ? `- DNS name/zone: ${item.dnsName}` : '',
-    item.ipAddress ? `- IP address: ${item.ipAddress}` : '',
-    item.portLabel ? `- Port label: ${item.portLabel}` : '',
-    item.parentNetworkObjectId ? `- Parent: ${data.networkObjects.find((parent) => parent.id === item.parentNetworkObjectId)?.name ?? item.parentNetworkObjectId}` : '',
-    `- Assets: ${names(item.linkedAssetIds, data.assets)}`,
-    `- Services: ${names(item.linkedServiceIds, data.services)}`,
-    `- Vendors: ${names(item.linkedVendorIds, data.vendors)}`,
-    `- Contracts: ${names(item.linkedContractIds, data.contracts)}`,
-    ...reviewMarkdown(item),
-    ...attachmentMarkdown(data, item.workspaceId, 'networkObject', item.id),
-    item.description ? `- Description: ${item.description}` : '',
-    item.notes ? `- Notes: ${item.notes}` : '',
-  ].filter(Boolean).join('\n')).join('\n\n') || '- No network objects documented.'
+const vendorSupportRows = (vendor: Vendor): Array<[string, unknown]> => [
+  ['Support contact', vendor.supportContactName],
+  ['Support role', vendor.supportContactRole],
+  ['Support hours', vendor.supportHours],
+  ['Escalation path', vendor.escalationPath],
+]
+
+function vendorSummary(context: Context) {
+  const { data, compact } = context
+  const vendor = find(data.vendors, context)
+  return supplierDocument(context, vendor, `Vendor: ${vendor.name}`, 'vendor', [
+    ['Type', vendorTypeLabel(vendor.vendorType)],
+    ['Website', documented(vendor.website, 'Missing')],
+    ['Support URL', documented(vendor.supportUrl, 'Missing')],
+    ['Support email', documented(vendor.supportEmail, 'Missing')],
+    ['Support phone', documented(vendor.supportPhone, 'Missing')],
+    ...vendorSupportRows(vendor),
+    ['Account reference', documented(vendor.accountReference, 'Missing')],
+    ['Credential location', documented(vendor.credentialLocation, 'Missing reference')],
+    ...(compact ? [] : costRows(vendor)),
+  ], [['Notes', vendor.notes]], [
+    ...data.contracts.filter((item) => item.vendorId === vendor.id || vendor.linkedContractIds.includes(item.id)).map((item) => `Contract: ${contractLine(item, context)}`),
+    ...data.licenses.filter((item) => item.vendorId === vendor.id).map((item) => `License: ${item.name} (${licenseTypeLabel(item.licenseType)})`),
+  ])
 }
 
-function ipRegistryMarkdown(data: InfraData, workspaceId: string) {
-  const records = ipAddressRecordsForWorkspace(data, workspaceId)
-  return records.map((item) => [
-    `### ${item.ipAddress}`,
-    `- Status: ${item.status}`,
-    item.subnetId ? `- Subnet: ${data.networkObjects.find((networkObject) => networkObject.id === item.subnetId)?.name ?? item.subnetId}` : '- Subnet: Not linked',
-    item.linkedAssetId ? `- Asset: ${data.assets.find((asset) => asset.id === item.linkedAssetId)?.name ?? item.linkedAssetId}` : '- Asset: Not linked',
-    item.linkedNetworkObjectId ? `- Network object: ${data.networkObjects.find((networkObject) => networkObject.id === item.linkedNetworkObjectId)?.name ?? item.linkedNetworkObjectId}` : '- Network object: Not linked',
-    `- Services: ${names(item.linkedServiceIds, data.services)}`,
-    ...reviewMarkdown(item),
-    item.notes ? `- Notes: ${item.notes}` : '',
-  ].filter(Boolean).join('\n')).join('\n\n') || '- No IP address registry records documented.'
+function licenseSummary(context: Context) {
+  const { data, compact } = context
+  const license = find(data.licenses, context)
+  return supplierDocument(context, license, `License: ${license.name}`, 'license', [
+    ['Product', documented(license.productName, 'Missing')],
+    ['Type', licenseTypeLabel(license.licenseType)],
+    ['Vendor', documented(nameOf(data.vendors, license.vendorId), 'Missing')],
+    ['Seats', license.seatCount || 'Not seat based'],
+    ['Renewal date', documented(license.renewalDate, 'Not scheduled')],
+    ['Expiry date', license.expiryDate],
+    ['Portal', documented(license.portalUrl, 'Missing')],
+    ['License location', documented(license.licenseLocation, 'Missing reference')],
+    ...(compact ? [] : costRows(license)),
+  ], [['Notes', license.notes], ['Cost notes', license.costNotes]], linked(data.users, license.assignedUserIds).map((item) => `Assigned user: ${item.displayName}`))
 }
 
-function subnetVlanUsageMarkdown(data: InfraData, workspaceId: string) {
-  const report = buildSubnetUsageReport(data, workspaceId)
-  const subnets = report.subnets.length
-    ? report.subnets.map((subnet) => [
-      `### ${subnet.name}`,
-      `- CIDR: ${subnet.cidr || 'Not documented'}`,
-      `- VLAN ID: ${subnet.vlanId ?? 'Not documented'}`,
-      `- Capacity: ${subnet.capacity}`,
-      `- Used/reserved/available/unknown: ${subnet.used}/${subnet.reserved}/${subnet.available}/${subnet.unknown}`,
-      `- Conflicts: ${subnet.conflict}`,
-      `- Outside IP records: ${subnet.outsideIpIds.length ? subnet.outsideIpIds.map((id) => data.ipAddressRecords?.find((record) => record.id === id)?.ipAddress ?? id).join(', ') : 'None'}`,
-    ].join('\n')).join('\n\n')
-    : '- No subnets documented.'
-  const duplicateVlans = report.duplicateVlans.length
-    ? report.duplicateVlans.map((item) => `- VLAN ${item.vlanId}: ${item.names.join(', ')}`).join('\n')
-    : '- No duplicate VLAN IDs documented.'
-  const vlansWithoutSubnet = report.vlansWithoutSubnet.length
-    ? report.vlansWithoutSubnet.map((item) => `- ${item.name}: VLAN ${item.vlanId} has no matching documented subnet.`).join('\n')
-    : '- No VLANs without a documented subnet.'
-  const orphaned = report.orphanedIpRecords.length
-    ? report.orphanedIpRecords.map((record) => `- ${record.ipAddress} (${record.status})`).join('\n')
-    : '- No IP records without a valid subnet.'
+function contractSummary(context: Context) {
+  const { data, compact, generatedAt } = context
+  const contract = find(data.contracts, context)
+  return supplierDocument(context, contract, `Contract: ${contract.name}`, 'contract', [
+    ['Type', contractTypeLabel(contract.contractType)],
+    ['Vendor', documented(nameOf(data.vendors, contract.vendorId), 'Missing')],
+    ['Start', documented(contract.startDate, 'Missing')],
+    ['End', documented(contract.endDate, 'Missing')],
+    ['Renewal', documented(contract.renewalDate, 'Not scheduled')],
+    ['Support level', documented(contract.supportLevel, 'Missing')],
+    ['Escalation contact', contract.escalationContactName],
+    ['Escalation email', contract.escalationContactEmail],
+    ['Escalation phone', contract.escalationContactPhone],
+    ['Escalation window', contract.escalationWindow],
+    ['Escalation instructions', contract.escalationInstructions],
+    ['Document status', buildContractDocumentStatus(contract, data, generatedAt).label],
+    ...(compact ? [] : costRows(contract)),
+  ], [['SLA notes', contract.slaNotes], ['Contact notes', contract.contactNotes], ['Notes', contract.notes]])
+}
+
+function renewalReport(context: Context) {
+  const { data, workspace, compact, extended, generatedAt } = context
+  const items = buildRenewalItems(data, workspace.id, generatedAt)
+  const contract = (id: string) => data.contracts.find((item) => item.id === id)
+  const record = (id: string) => contract(id) ?? data.licenses.find((item) => item.id === id)
+  const urgent = items.filter((item) => ['expired', 'within_30', 'within_90'].includes(item.state))
   return [
-    subnets,
-    '',
-    '### VLAN/Subnet Gaps',
-    duplicateVlans,
-    vlansWithoutSubnet,
-    '',
-    '### IP Registry Gaps',
-    orphaned,
-  ].join('\n')
+    ...section('Renewal Report', '', table(['Type', 'Name', 'Vendor', 'Renewal status', 'Date', 'Attachment status', ...(extended ? ['Cost', 'Budget owner'] : [])], items.map((item) => {
+      const agreement = contract(item.objectId)
+      const source = record(item.objectId)
+      return [item.objectType, item.objectName, item.vendorName, item.label, item.date || 'Not scheduled', agreement ? buildContractDocumentStatus(agreement, data, generatedAt).label : 'n/a',
+        ...(extended ? [source?.costEstimate === undefined ? 'Not documented' : `${source.currency ?? ''} ${source.costEstimate}`, documented(source?.budgetOwner)] : [])]
+    }), 'No renewal dates documented yet.')),
+    ...(compact ? [] : section('Recommended Next Actions', bullets(urgent.map((item) => `${item.objectName}: ${item.label}. Confirm ownership, renewal scope and commercial contact.`), 'No immediate renewal action required.'))),
+    ...notes(context, items.map((item) => [item.objectName, record(item.objectId)?.notes])),
+  ]
+}
+
+function supportContactReport(context: Context) {
+  const { data, compact, extended } = context
+  return [
+    ...section('Support Contact Report', '', '### Vendor Support Contacts', table(['Vendor', 'Contact', 'Role', 'Hours', 'Email / Phone', 'Escalation path'], data.vendors.map((vendor) =>
+      [vendor.name, documented(vendor.supportContactName), documented(vendor.supportContactRole), documented(vendor.supportHours), documented([vendor.supportEmail, vendor.supportPhone].filter(Boolean).join(' / ')), documented(vendor.escalationPath)]), 'No vendor support contacts documented.'),
+    '', '### Contract Escalation Contacts', table(['Contract', 'Vendor', 'Contact', 'Email / Phone', 'Window', 'Instructions'], data.contracts.map((contract) =>
+      [contract.name, nameOf(data.vendors, contract.vendorId) || 'Not linked', documented(contract.escalationContactName), documented([contract.escalationContactEmail, contract.escalationContactPhone].filter(Boolean).join(' / ')), documented(contract.escalationWindow), documented(contract.escalationInstructions)]), 'No contract escalation contacts documented.'),
+    ...(compact ? [] : ['', '### Service Escalation Matrix', table(['Service', 'Criticality', 'Owner', 'Escalation owner', 'Email / Phone', 'Hours'], data.services.map((service) =>
+      [service.name, service.criticality, documented(service.owner), documented(service.escalationOwner), documented([service.escalationEmail, service.escalationPhone].filter(Boolean).join(' / ')), documented(service.escalationHours)]), 'No services documented.')]),
+    ...(extended ? ['', '### Support References', table(['Vendor', 'Support URL', 'Account reference', 'Credential location'], data.vendors.map((vendor) =>
+      [vendor.name, documented(vendor.supportUrl), documented(vendor.accountReference), documented(vendor.credentialLocation)]), 'No vendors documented.')] : [])),
+    ...notes(context, data.contracts.map((contract) => [contract.name, contract.contactNotes])),
+  ]
+}
+
+function supplierOverview(context: Context) {
+  const { data, compact, extended } = context
+  const extra = (item: Costs) => extended ? `\n  - Cost: ${item.costEstimate === undefined ? 'Not documented' : `${item.currency ?? ''} ${item.costEstimate}`} (${documented(item.billingCycle, 'billing cycle not documented')}), budget owner ${documented(item.budgetOwner, 'not documented')}` : ''
+  return [
+    ...section('Vendor and License Overview', '', `Vendors: ${data.vendors.length}`, `Licenses: ${data.licenses.length}`, `Contracts: ${data.contracts.length}`),
+    ...section('Vendors', bullets(data.vendors.map((item) => compact ? item.name : `${item.name} (${vendorTypeLabel(item.vendorType)}) - ${item.supportEmail || item.supportPhone || 'support contact missing'}${extra(item)}`), 'No vendors documented')),
+    ...section('Licenses', bullets(data.licenses.map((item) => `${item.name}${compact ? '' : ` - ${licenseTypeLabel(item.licenseType)}`} - renewal ${item.renewalDate || item.expiryDate || 'not scheduled'}${extra(item)}`), 'No licenses documented')),
+    ...section('Contracts', bullets(data.contracts.map((item) => `${item.name}${compact ? '' : ` - ${contractTypeLabel(item.contractType)}`} - renewal ${item.renewalDate || item.endDate || 'not scheduled'}${extra(item)}`), 'No contracts documented')),
+    ...notes(context, [...data.vendors, ...data.licenses, ...data.contracts].map((item) => [item.name, item.notes])),
+  ]
+}
+
+const networkGaps = ({ missing }: Context) => missing.filter((item) => item.objectType === 'Network')
+const networkSection = ({ data, options }: Context, title: string, types: string[]) => section(title, '', networkObjectList(data, networkObjectsOfType(data, types), '###', options.detailLevel))
+const portTables = ({ data, workspace }: Context) => [switchPortMatrixList(data, workspace.id, '###'), '', patchPanelMappingList(data, workspace.id, '###')]
+
+function networkOverview(context: Context) {
+  const { data, workspace, compact } = context
+  const counts = section('Network Overview', '', networkCounts(data, workspace.id, networkGaps(context)))
+  if (compact) return [...counts, ...section('Network Records', networkSummary(data))]
+  return [
+    ...counts,
+    ...networkSection(context, 'VLANs and Subnets', vlanTypes),
+    ...section('Switches and Ports', '', ...portTables(context), '', rackLayoutList(data, workspace.id, '###')),
+    ...networkSection(context, 'Switch and Port Records', switchTypes),
+    ...networkSection(context, 'WiFi and Access Points', wifiTypes),
+    ...networkSection(context, 'Firewalls and Internet', internetTypes),
+    ...section('IP Address Registry', '', ipAddressRegistryList(data, '###')),
+    ...section('Subnet and VLAN Usage', '', subnetVlanUsageList(data, workspace.id, '###')),
+  ]
+}
+
+function workspaceHandover(context: Context) {
+  const { data, workspace, missing, compact, extended, generatedAt } = context
+  const captures = data.captureNotes.filter((note) => isActiveCaptureStatus(note.status))
+  const renewals = buildRenewalItems(data, workspace.id, generatedAt)
+  return [
+    ...section('Workspace Overview', '', `Support level: ${workspace.supportLevel}`, `Documentation quality: ${workspace.qualityScore}%`,
+      ...(['sites', 'users', 'assets', 'services', 'vendors', 'licenses', 'contracts'] as const).map((name) => `${name[0].toUpperCase()}${name.slice(1)}: ${data[name].length}`)),
+    ...metadata(context, workspace, 'workspace'),
+    ...notes(context, [['Description', workspace.description], ['Attention', workspace.attentionSummary], ...data.sites.map((site): [string, string] => [site.name, site.notes])]),
+    ...section('Services', bullets(data.services.map((item) => serviceLine(item, context)), 'No services documented')),
+    ...(compact ? [] : section('Vendors and Renewals', bullets(renewals.map((item) => `${item.objectName} (${item.objectType}) - ${item.label}${item.date ? ` on ${item.date}` : ''}`), 'No renewals documented'))),
+    ...gapSection(context, missing.filter((item) => item.severity === 'critical'), 'Critical Documentation Debt'),
+    ...issueSection(context, data.knownIssues),
+    ...procedureSection(context, data.procedures),
+    ...(compact ? [] : section('Open Capture Notes / Unprocessed Knowledge', bullets(captures.map((note) => `${note.title ? `${note.title}: ` : ''}${note.rawText}`), 'No open capture notes'))),
+    ...(extended ? [
+      ...section('Sites and Locations', bullets(data.sites.map((site) => `${recordName(site)}: ${data.locations.filter((item) => item.siteId === site.id).map((item) => item.name).join(', ') || 'no locations documented'}`), 'No sites documented')),
+      ...section('Assets', bullets(data.assets.map((item) => assetLine(item, context)), 'No assets documented')),
+      ...section('Users', bullets(data.users.map((item) => `${item.displayName} (${item.role || 'role missing'}) - ${item.email || 'no email'}`), 'No users documented')),
+    ] : []),
+  ]
 }

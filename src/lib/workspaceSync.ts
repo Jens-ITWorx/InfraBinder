@@ -4,21 +4,22 @@ import { fetchSyncedWorkspace, saveSyncedWorkspace, type SyncedWorkspace } from 
 import { decryptBackupPayload, encryptBackupPayload } from './encryptedBackups'
 import { exportWorkspaceData, type BackupPayload } from './importExport'
 
-export async function pushEncryptedWorkspace(input: { workspace: Workspace; data: LocalFirstData; passphrase: string; baseVersion: number }) {
+export async function pushEncryptedWorkspace(input: { workspace: Workspace; data: LocalFirstData; passphrase: string; organizationId: string; baseVersion: number }) {
   const backup = exportWorkspaceData(input.data, input.workspace.id)
   const envelope = await encryptBackupPayload(backup, input.passphrase)
   const encryptedPayload = JSON.stringify(envelope)
   const checksum = await sha256(encryptedPayload)
-  return saveSyncedWorkspace(input.workspace.id, {
+  const { workspace } = await saveSyncedWorkspace(input.workspace.id, input.organizationId, {
     name: input.workspace.name,
     encryptedPayload,
     checksum,
     baseVersion: input.baseVersion,
   })
+  return { workspace, data: backup.data }
 }
 
-export async function pullEncryptedWorkspace(workspaceId: string, passphrase: string): Promise<{ workspace: SyncedWorkspace; payload: BackupPayload }> {
-  const { workspace } = await fetchSyncedWorkspace(workspaceId)
+export async function pullEncryptedWorkspace(workspaceId: string, organizationId: string, passphrase: string): Promise<{ workspace: SyncedWorkspace; payload: BackupPayload }> {
+  const { workspace } = await fetchSyncedWorkspace(workspaceId, organizationId)
   const checksum = await sha256(workspace.encryptedPayload)
   if (checksum !== workspace.checksum) throw new Error('Remote workspace integrity check failed. Nothing was imported.')
   const payload = await decryptBackupPayload(JSON.parse(workspace.encryptedPayload), passphrase)

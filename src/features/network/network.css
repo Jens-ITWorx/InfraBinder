@@ -21,7 +21,7 @@
   margin: 0 .25rem .5rem;
   color: var(--ib-text-muted);
   font-size: .75rem;
-  font-weight: 650;
+  font-weight: 480;
 }
 
 .network-group-heading svg {
@@ -45,7 +45,7 @@
 .network-section-button[aria-current="page"] {
   background: var(--ib-primary-soft);
   color: var(--ib-primary-strong);
-  font-weight: 650;
+  font-weight: 480;
 }
 
 .network-section-picker {
@@ -74,7 +74,7 @@
   padding-right: 1.5rem;
   background: var(--ib-surface);
   color: var(--ib-text-strong);
-  font-weight: 650;
+  font-weight: 480;
 }
 
 .network-section-picker svg {
@@ -108,7 +108,7 @@
   align-items: center;
   justify-content: center;
   background: var(--ib-surface-raised);
-  font: 600 .75rem var(--font-geist-mono);
+  font: 460 .75rem var(--font-geist-mono);
   color: var(--ib-text-muted);
 }
 

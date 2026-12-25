@@ -1,5 +1,8 @@
+import type { Asset, IpAddressRecord, NetworkObject, Template, User } from '../types'
 import type { LocalFirstData } from '../types/dataContracts'
 import { mergeCollections, type CountKey, type ImportCollectionKey, type ImportConflict, type ImportConflictType } from './importExportTypes'
+
+type NaturalRecord = { id: string; workspaceId?: string; archivedAt?: string }
 
 export function detectImportConflicts(incoming: LocalFirstData, localData: LocalFirstData): ImportConflict[] {
   const conflicts: ImportConflict[] = []
@@ -22,56 +25,42 @@ export function detectImportConflicts(incoming: LocalFirstData, localData: Local
     })
   })
 
-  incoming.assets.forEach((asset) => {
-    if (!asset.assetTag?.trim()) return
-    const local = localData.assets.find((item) => !item.archivedAt && item.id !== asset.id && normalizeKey(item.assetTag) === normalizeKey(asset.assetTag))
-    if (local) conflicts.push(conflict('duplicate-asset-tag', 'assets', asset.id, `Duplicate asset tag: ${asset.assetTag}`, local.id, asset.workspaceId))
-  })
-  incoming.users.forEach((user) => {
-    const local = localData.users.find((item) => !item.archivedAt && item.id !== user.id && ((user.username && normalizeKey(item.username) === normalizeKey(user.username)) || (user.email && normalizeKey(item.email) === normalizeKey(user.email))))
-    if (local) conflicts.push(conflict('duplicate-user-identity', 'users', user.id, `Duplicate user username/email: ${user.displayName}`, local.id, user.workspaceId))
-  })
-  incoming.services.forEach((service) => pushNameConflict(conflicts, 'duplicate-service-name', 'services', service, localData.services, service.name))
-  incoming.procedures.forEach((procedure) => pushNameConflict(conflicts, 'duplicate-procedure-title', 'procedures', procedure, localData.procedures, procedure.title))
-  incoming.commandSnippets.forEach((snippet) => pushNameConflict(conflicts, 'duplicate-command-title', 'commandSnippets', snippet, localData.commandSnippets, snippet.title))
-  incoming.vendors.forEach((vendor) => pushNameConflict(conflicts, 'duplicate-vendor-name', 'vendors', vendor, localData.vendors, vendor.name))
-  incoming.licenses.forEach((license) => pushNameConflict(conflicts, 'duplicate-license-name', 'licenses', license, localData.licenses, license.name))
-  incoming.contracts.forEach((contract) => pushNameConflict(conflicts, 'duplicate-contract-name', 'contracts', contract, localData.contracts, contract.name))
-  incoming.tags.forEach((tag) => pushNameConflict(conflicts, 'duplicate-tag-name', 'tags', tag, localData.tags, tag.name))
-  incoming.templates.forEach((template) => {
-    const local = localData.templates.find((item) => !item.archivedAt && item.id !== template.id && item.templateType === template.templateType && normalizeKey(item.name) === normalizeKey(template.name))
-    if (local) conflicts.push(conflict('duplicate-template', 'templates', template.id, `Duplicate template: ${template.name}`, local.id))
-  })
-  incoming.networkObjects.forEach((networkObject) => {
-    if (networkObject.networkType === 'vlan' && networkObject.vlanId) {
-      const local = localData.networkObjects.find((item) => !item.archivedAt && item.id !== networkObject.id && item.networkType === 'vlan' && item.vlanId === networkObject.vlanId)
-      if (local) conflicts.push(conflict('duplicate-network-vlan', 'networkObjects', networkObject.id, `Duplicate VLAN ID: ${networkObject.vlanId}`, local.id, networkObject.workspaceId))
+  // A natural key only means something within one workspace: every customer may
+  // have a VLAN 10, a "DNS" service and a "Microsoft" vendor.
+  const matchByKey = <T extends NaturalRecord>(type: ImportConflictType, collection: CountKey, keysOf: (item: T) => unknown[], describe: (item: T) => string) => {
+    const incomingItems = incoming[collection] as unknown as T[]
+    const localItems = localData[collection] as unknown as T[]
+    const incomingIds = new Set(incomingItems.map((item) => item.id))
+    const localIds = new Set(localItems.map((item) => item.id))
+    const byKey = new Map<string, string>()
+    const scopedKeys = (item: T) => keysOf(item).map(normalizeKey).filter(Boolean).map((key) => `${item.workspaceId ?? ''}\n${key}`)
+    for (const item of localItems) {
+      // A record that the file also holds under its own id is not a second match.
+      if (!item.archivedAt && !incomingIds.has(item.id)) for (const key of scopedKeys(item)) byKey.set(key, item.id)
     }
-    if (networkObject.networkType === 'subnet' && networkObject.cidr?.trim()) {
-      const local = localData.networkObjects.find((item) => !item.archivedAt && item.id !== networkObject.id && item.networkType === 'subnet' && normalizeKey(item.cidr) === normalizeKey(networkObject.cidr))
-      if (local) conflicts.push(conflict('duplicate-network-subnet', 'networkObjects', networkObject.id, `Duplicate subnet CIDR: ${networkObject.cidr}`, local.id, networkObject.workspaceId))
+    for (const item of incomingItems) {
+      if (localIds.has(item.id)) continue
+      const localId = scopedKeys(item).map((key) => byKey.get(key)).find(Boolean)
+      if (localId) conflicts.push(conflict(type, collection, item.id, describe(item), localId, item.workspaceId))
     }
-  })
-  incoming.ipAddressRecords.forEach((record) => {
-    if (!record.ipAddress?.trim()) return
-    const local = localData.ipAddressRecords.find((item) => !item.archivedAt && item.id !== record.id && item.workspaceId === record.workspaceId && normalizeKey(item.ipAddress) === normalizeKey(record.ipAddress))
-    if (local) conflicts.push(conflict('duplicate-ip-address', 'ipAddressRecords', record.id, `Duplicate IP address: ${record.ipAddress}`, local.id, record.workspaceId))
-  })
+  }
+  matchByKey<Asset>('duplicate-asset-tag', 'assets', (item) => [item.assetTag], (item) => `Duplicate asset tag: ${item.assetTag}`)
+  matchByKey<User>('duplicate-user-identity', 'users', (item) => [item.username && `name ${item.username}`, item.email && `mail ${item.email}`], (item) => `Duplicate user username/email: ${item.displayName}`)
+  const byName = (type: ImportConflictType, collection: CountKey) => matchByKey<NaturalRecord & { name?: string; title?: string }>(
+    type, collection, (item) => [item.name ?? item.title], (item) => `Duplicate ${labelForCollection(collection).toLowerCase()}: ${item.name ?? item.title}`)
+  byName('duplicate-service-name', 'services')
+  byName('duplicate-procedure-title', 'procedures')
+  byName('duplicate-command-title', 'commandSnippets')
+  byName('duplicate-vendor-name', 'vendors')
+  byName('duplicate-license-name', 'licenses')
+  byName('duplicate-contract-name', 'contracts')
+  byName('duplicate-tag-name', 'tags')
+  matchByKey<Template>('duplicate-template', 'templates', (item) => [`${item.templateType} ${item.name}`], (item) => `Duplicate template: ${item.name}`)
+  matchByKey<NetworkObject>('duplicate-network-vlan', 'networkObjects', (item) => [item.networkType === 'vlan' && item.vlanId], (item) => `Duplicate VLAN ID: ${item.vlanId}`)
+  matchByKey<NetworkObject>('duplicate-network-subnet', 'networkObjects', (item) => [item.networkType === 'subnet' && item.cidr], (item) => `Duplicate subnet CIDR: ${item.cidr}`)
+  matchByKey<IpAddressRecord>('duplicate-ip-address', 'ipAddressRecords', (item) => [item.ipAddress], (item) => `Duplicate IP address: ${item.ipAddress}`)
 
   return dedupeConflicts(conflicts)
-}
-
-function pushNameConflict<T extends { id: string; workspaceId?: string; archivedAt?: string }>(
-  conflicts: ImportConflict[],
-  type: ImportConflictType,
-  collection: CountKey,
-  incoming: T,
-  localItems: (T & { name?: string; title?: string })[],
-  label: string,
-) {
-  if (!label?.trim()) return
-  const local = localItems.find((item) => !item.archivedAt && item.id !== incoming.id && normalizeKey(item.name ?? item.title) === normalizeKey(label))
-  if (local) conflicts.push(conflict(type, collection, incoming.id, `Duplicate ${labelForCollection(collection).toLowerCase()}: ${label}`, local.id, incoming.workspaceId))
 }
 
 function conflict(type: ImportConflictType, collection: CountKey, incomingId: string, label: string, localId?: string, workspaceId?: string): ImportConflict {
@@ -87,5 +76,5 @@ export function labelForCollection(collection: ImportCollectionKey) {
 }
 
 export function normalizeKey(value: unknown) {
-  return String(value ?? '').trim().toLowerCase()
+  return String(value || '').trim().toLowerCase()
 }

@@ -5,16 +5,21 @@ import type { LocalFirstData } from '../../types/dataContracts'
 import { RelationSelector, SelectInput, TextAreaInput, TextInput } from '../../components/forms/FormControls'
 import { getSiteName } from '../../lib/workspaceSelectors'
 import { contractTypeLabel, vendorTypeLabel } from '../../lib/vendors'
-import { hasValidationErrors, type FormValidationResult } from '../../lib/forms'
+import { mayStore, type FormValidationResult } from '../../lib/forms'
 import { networkObjectTypes } from '../../lib/networkTypes'
 import { validateNetworkObjectDraft } from '../../lib/networkValidation'
+import { connectedPort, isPort, portName } from '../../lib/networkPorts'
 import { networkTypeLabel } from '../../lib/networkUtils'
+import { newRecordId } from '../../lib/recordIds'
 import { FormShell } from './EditorFormShell'
+import { onlyId } from './formDefaults'
+import { TagField } from './TagField'
 
 export function NetworkObjectForm({ mode, item, workspace, data, scoped, onClose, onSave }: { mode: 'create' | 'edit'; item?: NetworkObject; workspace: Workspace; data: LocalFirstData; scoped: ScopedWorkspaceData; onClose: () => void; onSave: (networkObject: NetworkObject) => void }) {
   const now = new Date().toISOString()
   const [draft, setDraft] = useState<NetworkObject>(() => item ? {
     ...item,
+    connectedNetworkObjectId: isPort(item) ? connectedPort(data.networkObjects, item)?.id ?? '' : '',
     linkedAssetIds: item.linkedAssetIds ?? [],
     linkedServiceIds: item.linkedServiceIds ?? [],
     linkedLocationIds: item.linkedLocationIds ?? [],
@@ -22,11 +27,11 @@ export function NetworkObjectForm({ mode, item, workspace, data, scoped, onClose
     linkedContractIds: item.linkedContractIds ?? [],
     linkedKnownIssueIds: item.linkedKnownIssueIds ?? [],
   } : {
-    id: `net-${workspace.id}-${Date.now()}`,
+    id: newRecordId('net', workspace.id),
     workspaceId: workspace.id,
     name: '',
     networkType: 'subnet',
-    siteId: scoped.sites[0]?.id ?? '',
+    siteId: onlyId(scoped.sites),
     locationId: '',
     description: '',
     status: 'active',
@@ -53,14 +58,16 @@ export function NetworkObjectForm({ mode, item, workspace, data, scoped, onClose
   const submit = () => {
     const result = validateNetworkObjectDraft(draft, data, workspace.id) as FormValidationResult<Partial<NetworkObject>>
     setValidation(result)
-    if (hasValidationErrors(result)) return
-    if (Object.keys(result.warnings).length && JSON.stringify(validation?.warnings ?? {}) !== JSON.stringify(result.warnings)) return
+    if (!mayStore(result, validation)) return
     onSave({ ...draft, ...result.value, updatedAt: new Date().toISOString() } as NetworkObject)
   }
   const networkTypeOptions = networkObjectTypes.map((type) => [type, networkTypeLabel(type)] as [string, string])
   const parentOptions = scoped.networkObjects
     .filter((networkObject) => networkObject.id !== draft.id)
     .map((networkObject) => [networkObject.id, `${networkObject.name} (${networkTypeLabel(networkObject.networkType)})`] as [string, string])
+  const portOptions = scoped.networkObjects
+    .filter((networkObject) => networkObject.id !== draft.id && isPort(networkObject))
+    .map((port) => [port.id, `${portName(data.networkObjects, port)} (${networkTypeLabel(port.networkType)})`] as [string, string])
 
   return (
     <FormShell title={mode === 'create' ? 'Create network object' : `Edit ${item?.name ?? 'network object'}`} description={`Network documentation for ${workspace.name}. Relations and validation stay scoped to this workspace.`} validation={validation} onClose={onClose} onSubmit={submit}>
@@ -73,12 +80,13 @@ export function NetworkObjectForm({ mode, item, workspace, data, scoped, onClose
         <SelectInput label="Parent network object" value={draft.parentNetworkObjectId ?? ''} error={validation?.errors.parentNetworkObjectId} onChange={(parentNetworkObjectId) => setDraft({ ...draft, parentNetworkObjectId })} options={[['', 'No parent object'], ...parentOptions]} />
         <TextInput label="VLAN ID" type="number" value={draft.vlanId ? String(draft.vlanId) : ''} error={validation?.errors.vlanId} warning={validation?.warnings.vlanId} onChange={(vlanId) => setDraft({ ...draft, vlanId: vlanId ? Number(vlanId) : undefined })} />
         <TextInput label="CIDR" value={draft.cidr ?? ''} error={validation?.errors.cidr} warning={validation?.warnings.cidr} onChange={(cidr) => setDraft({ ...draft, cidr })} />
-        <TextInput label="Gateway" value={draft.gateway ?? ''} error={validation?.errors.gateway} onChange={(gateway) => setDraft({ ...draft, gateway })} />
+        <TextInput label="Gateway" value={draft.gateway ?? ''} error={validation?.errors.gateway} warning={validation?.warnings.gateway} onChange={(gateway) => setDraft({ ...draft, gateway })} />
         <SelectInput label="DHCP enabled" value={draft.dhcpEnabled ? 'true' : 'false'} onChange={(dhcpEnabled) => setDraft({ ...draft, dhcpEnabled: dhcpEnabled === 'true' })} options={[['false', 'No / unknown'], ['true', 'Yes']]} />
         <TextInput label="DNS name" value={draft.dnsName ?? ''} error={validation?.errors.dnsName} onChange={(dnsName) => setDraft({ ...draft, dnsName })} />
         <TextInput label="IP address" value={draft.ipAddress ?? ''} error={validation?.errors.ipAddress} onChange={(ipAddress) => setDraft({ ...draft, ipAddress })} />
         <TextInput label="MAC address" value={draft.macAddress ?? ''} error={validation?.errors.macAddress} onChange={(macAddress) => setDraft({ ...draft, macAddress })} />
         <TextInput label="Port label" value={draft.portLabel ?? ''} error={validation?.errors.portLabel} warning={validation?.warnings.portLabel} onChange={(portLabel) => setDraft({ ...draft, portLabel })} />
+        {isPort(draft) && <SelectInput label="Connected port" value={draft.connectedNetworkObjectId ?? ''} warning={validation?.warnings.connectedNetworkObjectId} onChange={(connectedNetworkObjectId) => setDraft({ ...draft, connectedNetworkObjectId })} options={[['', 'Not documented'], ...portOptions]} />}
       </div>
       <TextAreaInput label="Description" value={draft.description} error={validation?.errors.description} onChange={(description) => setDraft({ ...draft, description })} />
       <div className="grid gap-4 xl:grid-cols-3">
@@ -89,6 +97,7 @@ export function NetworkObjectForm({ mode, item, workspace, data, scoped, onClose
         <RelationSelector label="Linked contracts" selectedIds={draft.linkedContractIds} options={scoped.contracts.map((contract) => ({ id: contract.id, label: contract.name, meta: contractTypeLabel(contract.contractType) }))} emptyText="No contracts linked yet. Link ISP, support or warranty contracts." onChange={(linkedContractIds) => setDraft({ ...draft, linkedContractIds })} />
         <RelationSelector label="Linked known issues" selectedIds={draft.linkedKnownIssueIds} options={scoped.knownIssues.map((issue) => ({ id: issue.id, label: issue.title, meta: issue.status.replaceAll('_', ' ') }))} emptyText="No known issues linked yet. Link recurring VLAN, WiFi or firewall problems." onChange={(linkedKnownIssueIds) => setDraft({ ...draft, linkedKnownIssueIds })} />
       </div>
+      <TagField tags={scoped.tags} value={draft.tagIds} onChange={(tagIds) => setDraft({ ...draft, tagIds })} />
       <TextAreaInput label="Notes" value={draft.notes} error={validation?.errors.notes} onChange={(notes) => setDraft({ ...draft, notes })} />
     </FormShell>
   )
